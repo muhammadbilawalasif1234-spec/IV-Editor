@@ -1,0 +1,10 @@
+import type {TurboModule} from 'react-native';
+import {TurboModuleRegistry} from 'react-native';
+
+export interface Spec extends TurboModule {
+  trimToGallery(uri: string, startMs: number, endMs: number): Promise<string>;
+  getExportProgress(): Promise<number>;
+  cancelExport(): Promise<boolean>;
+}
+
+export default TurboModuleRegistry.get<Spec>('NativeIVVideoProcessor');

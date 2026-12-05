@@ -1,0 +1,25 @@
+import {PermissionsAndroid, Platform} from 'react-native';
+import NativeVideoProcessor from '../../../core/native/specs/NativeIVVideoProcessor';
+import {validateRange, type TrimRange} from '../domain/trimRange';
+
+function native() {
+  if (Platform.OS !== 'android') throw new Error('Native video editing is currently Android-only.');
+  if (!NativeVideoProcessor) throw new Error('NativeIVVideoProcessor is not registered. Check MainApplication.kt and rebuild Android.');
+  return NativeVideoProcessor;
+}
+export async function ensureVideoSavePermission(): Promise<void> {
+  native();
+  if (Number(Platform.Version) < 29) {
+    const permission = PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE;
+    if (!(await PermissionsAndroid.check(permission))) {
+      const result = await PermissionsAndroid.request(permission);
+      if (result !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('Storage permission is needed to save videos on Android 7–9.');
+    }
+  }
+}
+export async function trimToGallery(uri: string, range: TrimRange, durationMs: number): Promise<string> {
+  validateRange(range,durationMs);
+  return native().trimToGallery(uri,range.startMs,range.endMs);
+}
+export async function getExportProgress(): Promise<number> { return native().getExportProgress(); }
+export async function cancelExport(): Promise<boolean> { return native().cancelExport(); }
