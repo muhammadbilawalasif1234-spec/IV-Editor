@@ -1,0 +1,29 @@
+import { PermissionsAndroid, Platform } from 'react-native';
+import NativeProcessor from '../../../core/native/specs/NativeIVImageProcessor';
+import type { PhotoOperation, Size } from '../domain/photoOperations';
+export type ImageResult = Size & { uri: string; fileName: string; mimeType: string; fileSizeBytes: number };
+export type ImageSession = ImageResult & { sessionId: string };
+export type ImageFormat = 'jpeg' | 'png';
+
+function processor() {
+  if (Platform.OS !== 'android') throw new Error('Native photo editing is Android-only in this phase.');
+  if (!NativeProcessor) throw new Error('NativeIVImageProcessor is not registered. Check MainApplication.kt and rebuild Android.');
+  return NativeProcessor;
+}
+export async function openSession(uri: string): Promise<ImageSession> {
+  return JSON.parse(await processor().openSession(uri)) as ImageSession;
+}
+export async function renderPreview(id: string, ops: readonly PhotoOperation[]): Promise<ImageResult> {
+  return JSON.parse(await processor().renderPreview(id, JSON.stringify(ops))) as ImageResult;
+}
+export async function exportImage(id: string, ops: readonly PhotoOperation[], format: ImageFormat, quality: number): Promise<ImageResult> {
+  if (!Number.isInteger(quality) || quality < 1 || quality > 100) throw new Error('JPEG quality must be 1–100.');
+  if (Platform.OS === 'android' && Number(Platform.Version) < 29) {
+    const permission = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);
+    if (permission !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('Storage permission was not granted. The edited image was not saved.');
+  }
+  return JSON.parse(await processor().exportImage(id, JSON.stringify(ops), format, quality)) as ImageResult;
+}
+export async function closeSession(id: string): Promise<void> {
+  await processor().closeSession(id);
+}
