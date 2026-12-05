@@ -1,6 +1,9 @@
 package com.iveditor.media
 
 import android.app.Activity
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.ReturnCode
+import android.os.Process
 import android.content.Intent
 import android.provider.OpenableColumns
 import com.facebook.react.bridge.BaseActivityEventListener
@@ -50,6 +53,11 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
     private class Job(val file: File, val promise: Promise) {
         var transformer: Transformer? = null
         var publishing = false
+        var mp3 = false
+        @Volatile var cancelled = false
+        var ffmpegSessionId: Long? = null
+        var mp3Progress = -1.0
+        var stagedInput: File? = null
     }
     private var active: Job? = null
     private val audioRequest = 41726
@@ -299,6 +307,84 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
         }
     }
 
+    override fun mp3ToMusic(uri: String, startMs: Double, endMs: Double, bitrate: Double, channels: Double, promise: Promise) {
+        main.post {
+            if (active != null || audioPicker != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
+            if (!Process.is64Bit()) { promise.reject("E_ABI", "MP3 encoding requires a supported 64-bit Android device in this build."); return@post }
+            if (!validTime(startMs) || !validTime(endMs) || endMs <= startMs ||
+                bitrate !in listOf(128.0, 192.0, 256.0, 320.0) || channels !in listOf(1.0, 2.0)) {
+                promise.reject("E_RANGE", "Invalid MP3 range, bitrate or channel count."); return@post
+            }
+            val source = Uri.parse(uri)
+            if (source.scheme !in listOf("content", "file")) { promise.reject("E_URI", "Select a local video."); return@post }
+            if (Build.VERSION.SDK_INT < 29 && context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                promise.reject("E_PERMISSION", "Storage permission is required on Android 7–9."); return@post
+            }
+            val job = Job(File(context.cacheDir, "iv-audio-${UUID.randomUUID()}.mp3"), promise)
+            job.mp3 = true
+            val input = File(context.cacheDir, "iv-source-${UUID.randomUUID()}.media")
+            job.stagedInput = input
+            active = job
+            Thread({
+                try {
+                    Mp3Export.stage(context, source, input) { job.cancelled }
+                    main.post startEncoding@{
+                        if (active !== job) { input.delete(); return@startEncoding }
+                        if (job.cancelled) { finishMp3Failure(job, "E_CANCELLED", "Conversion cancelled."); return@startEncoding }
+                        try {
+                            val args = Mp3Arguments.arguments(input, job.file, startMs.toLong(), endMs.toLong(), bitrate.toInt(), channels.toInt())
+                            val session = FFmpegKit.executeWithArgumentsAsync(args, { completed ->
+                                main.post completeEncoding@{
+                                    if (active !== job) return@completeEncoding
+                                    if (job.cancelled || ReturnCode.isCancel(completed.returnCode)) {
+                                        finishMp3Failure(job, "E_CANCELLED", "Conversion cancelled.")
+                                    } else if (!ReturnCode.isSuccess(completed.returnCode)) {
+                                        finishMp3Failure(job, "E_MP3", "MP3 conversion failed. Check that the video contains a supported audio track.")
+                                    } else {
+                                        job.publishing = true
+                                        Thread({
+                                            try {
+                                                val result = Mp3Export.publish(context, job.file)
+                                                main.post { if (active === job) { active = null; job.promise.resolve(result) } }
+                                            } catch (e: Exception) {
+                                                main.post { finishMp3Failure(job, "E_SAVE", e.message ?: "Cannot save MP3.") }
+                                            } finally { job.file.delete(); input.delete() }
+                                        }, "IVMp3Publish").start()
+                                    }
+                                }
+                            }, { _ -> }, { statistics ->
+                                val value = (100.0 * statistics.time.toDouble() / (endMs - startMs)).coerceIn(0.0, 99.0)
+                                main.post { if (active === job && !job.publishing && value.isFinite()) job.mp3Progress = value }
+                            })
+                            job.ffmpegSessionId = session.sessionId
+                        } catch (e: Exception) { finishMp3Failure(job, "E_MP3", e.message ?: "Cannot start MP3 encoder.") }
+                        catch (e: LinkageError) {
+                            android.util.Log.e(
+                                "IVMp3Encoder",
+                                "FFmpegKit initialization failed; SDK=${Build.VERSION.SDK_INT}; " +
+                                    "ABIs=${Build.SUPPORTED_ABIS.joinToString()}; " +
+                                    "process64Bit=${Process.is64Bit()}; " +
+                                    "nativeLibraryDir=${context.applicationInfo.nativeLibraryDir}",
+                                e
+                            )
+                            finishMp3Failure(job, "E_ENCODER", "MP3 encoder native libraries could not be loaded. Check IVMp3Encoder in logcat.")
+                        }
+                    }
+                } catch (e: Exception) {
+                    main.post { finishMp3Failure(job, if (job.cancelled) "E_CANCELLED" else "E_MP3_INPUT", if (job.cancelled) "Conversion cancelled." else e.message ?: "Cannot read the source video.") }
+                }
+            }, "IVMp3Input").start()
+        }
+    }
+
+    private fun finishMp3Failure(job: Job, code: String, message: String) {
+        if (active !== job) return
+        active = null
+        job.stagedInput?.delete()
+        job.file.delete()
+        job.promise.reject(code, message)
+    }
+
     private fun fail(job: Job, code: String, error: Exception) {
         if (active !== job) return
         active = null
@@ -311,6 +397,7 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
             val job = active
             if (job == null) { promise.resolve(-1.0); return@post }
             if (job.publishing) { promise.resolve(-2.0); return@post }
+            if (job.mp3) { promise.resolve(job.mp3Progress); return@post }
             try {
                 val holder = ProgressHolder()
                 val state = job.transformer?.getProgress(holder)
@@ -324,6 +411,13 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
             val job = active
             if (job == null || job.publishing) { promise.resolve(false); return@post }
             try {
+                if (job.mp3) {
+                    if (job.cancelled) { promise.resolve(false); return@post }
+                    job.cancelled = true
+                    job.ffmpegSessionId?.let { FFmpegKit.cancel(it) }
+                    promise.resolve(true)
+                    return@post
+                }
                 job.transformer?.cancel()
                 active = null
                 job.file.delete()
@@ -340,10 +434,15 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
             audioPicker = null
             val job = active
             if (job != null && !job.publishing) {
-                try { job.transformer?.cancel() } catch (_: Exception) { }
-                active = null
-                job.file.delete()
-                job.promise.reject("E_CANCELLED", "React Native instance closed.")
+                if (job.mp3) {
+                    job.cancelled = true
+                    try { job.ffmpegSessionId?.let { FFmpegKit.cancel(it) } } catch (_: Exception) {}
+                } else {
+                    try { job.transformer?.cancel() } catch (_: Exception) {}
+                    active = null
+                    job.file.delete()
+                    job.promise.reject("E_CANCELLED", "React Native instance closed.")
+                }
             }
         }
         super.invalidate()

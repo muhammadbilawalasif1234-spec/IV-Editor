@@ -1,3 +1,4 @@
+import {validateMp3, type Mp3Settings} from '../domain/mp3Plan';
 import {makeAudioClip,audioPayload,type AudioClip,type AudioSettings} from '../domain/audioPlan';
 import {PermissionsAndroid, Platform} from 'react-native';
 import NativeVideoProcessor from '../../../core/native/specs/NativeIVVideoProcessor';
@@ -48,4 +49,10 @@ export async function pickAudio():Promise<AudioClip|null> {
 }
 export async function audioToGallery(uri:string,durationMs:number,settings:AudioSettings):Promise<string> {
   return native().audioToGallery(uri,durationMs,audioPayload(settings,durationMs));
+}
+
+export async function mp3ToMusic(uri: string, durationMs: number, settings: Mp3Settings): Promise<string> {
+  validateMp3(settings, durationMs);
+  if (!/^(content|file):\/\//.test(uri)) throw new Error('Select a local video.');
+  return native().mp3ToMusic(uri, settings.range.startMs, settings.range.endMs, settings.bitrate, settings.channels);
 }

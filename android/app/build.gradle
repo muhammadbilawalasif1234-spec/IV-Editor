@@ -112,6 +112,8 @@ dependencies {
 
     implementation("androidx.media3:media3-transformer:1.8.0")
 
+    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-audio:8.1.9")
+
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
     } else {

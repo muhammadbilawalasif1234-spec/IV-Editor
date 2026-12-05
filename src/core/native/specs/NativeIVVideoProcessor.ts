@@ -8,6 +8,7 @@ export interface Spec extends TurboModule {
   composeToGallery(clipsJson: string, canvas: string): Promise<string>;
   pickAudio(): Promise<string>;
   audioToGallery(uri: string, durationMs: number, settingsJson: string): Promise<string>;
+  mp3ToMusic(uri: string, startMs: number, endMs: number, bitrate: number, channels: number): Promise<string>;
   getExportProgress(): Promise<number>;
   cancelExport(): Promise<boolean>;
 }
