@@ -1,3 +1,4 @@
+import {validateFilter, type FilterOperation} from '../domain/filters';
 import { PermissionsAndroid, Platform } from 'react-native';
 import NativeProcessor from '../../../core/native/specs/NativeIVImageProcessor';
 import {validateAdjustments, type AdjustmentValues} from '../domain/adjustments';
@@ -33,4 +34,10 @@ export async function closeSession(id: string): Promise<void> {
 export async function renderAdjustmentDraft(id: string, values: AdjustmentValues): Promise<ImageResult> {
   validateAdjustments(values);
   return JSON.parse(await processor().renderPreview(id, JSON.stringify({draft: {type:'adjust', values}}))) as ImageResult;
+}
+
+/** Temporary native filter preview. The committed operation is still rendered at full resolution. */
+export async function renderFilterDraft(id: string, op: FilterOperation): Promise<ImageResult> {
+  validateFilter(op);
+  return JSON.parse(await processor().renderPreview(id, JSON.stringify({draft: op}))) as ImageResult;
 }

@@ -1,3 +1,4 @@
+import {validateFilter, type FilterOperation} from './filters';
 import {validateAdjustments, type AdjustmentValues} from './adjustments';
 export type Size = { width: number; height: number };
 export type PhotoOperation =
@@ -5,7 +6,8 @@ export type PhotoOperation =
   | { type: 'flip'; axis: 'horizontal' | 'vertical' }
   | { type: 'crop'; x: number; y: number; width: number; height: number }
   | { type: 'resize'; width: number; height: number }
-  | { type: 'adjust'; values: AdjustmentValues };
+  | { type: 'adjust'; values: AdjustmentValues }
+  | FilterOperation;
 export const MAX_PIXELS = 12_000_000;
 export const MAX_SIDE = 8192;
 export const MAX_OPERATIONS = 40;
@@ -42,6 +44,7 @@ export function outputSize(size: Size, operations: readonly PhotoOperation[]): S
         current = {width: op.width, height: op.height};
         break;
       case 'adjust': validateAdjustments(op.values); break;
+      case 'filter': validateFilter(op); break;
       case 'resize': current = validateSize({width: op.width, height: op.height}); break;
       default: throw new Error('Unsupported operation.');
     }

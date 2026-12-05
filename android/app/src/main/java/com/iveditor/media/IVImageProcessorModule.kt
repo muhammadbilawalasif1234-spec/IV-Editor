@@ -138,9 +138,26 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
             return output
         } catch (e: Throwable) { output.recycle(); throw e }
     }
+    private fun filter(bitmap: Bitmap, op: JSONObject): Bitmap {
+        val math = PhotoFilters(op.getString("preset"), number(op, "intensity"))
+        if (math.isIdentity) return bitmap
+        val w = bitmap.width; val h = bitmap.height
+        val output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        output.setHasAlpha(bitmap.hasAlpha())
+        try {
+            val row = IntArray(w)
+            for (y in 0 until h) {
+                bitmap.getPixels(row, 0, w, 0, y, w, 1)
+                math.processRow(row)
+                output.setPixels(row, 0, w, 0, y, w, 1)
+            }
+            return output
+        } catch (e: Throwable) { output.recycle(); throw e }
+    }
     /** Drafts use the latest committed preview, not earlier draft pixels. No history mutation. */
-    private fun adjustmentDraft(s: Session, op: JSONObject): JSONObject {
-        val values=adjustmentValues(op)
+    private fun editingDraft(s: Session, op: JSONObject): JSONObject {
+        val kind = op.getString("type")
+        require(kind == "adjust" || kind == "filter") { "Unsupported draft operation." }
         val source=s.previews.lastOrNull() ?: File(s.dir,"original-preview.png")
         val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
         BitmapFactory.decodeFile(source.absolutePath,bounds)
@@ -158,7 +175,7 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
                 val scaled=Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),(bitmap.height*scale).toInt().coerceAtLeast(1),true)
                 if (scaled !== bitmap) { bitmap.recycle(); bitmap=scaled }
             }
-            val next=adjust(bitmap,values)
+            val next=if (kind == "filter") filter(bitmap,op) else adjust(bitmap,adjustmentValues(op))
             if (next !== bitmap) { bitmap.recycle(); bitmap=next }
             file.outputStream().use { encode(bitmap,"png",100,it) }
             val data=result(Uri.fromFile(file).toString(),file.name,"image/png",bitmap.width,bitmap.height,file.length())
@@ -196,6 +213,7 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
                         Bitmap.createBitmap(bitmap, x, y, w, h)
                     }
                     "adjust" -> adjust(bitmap, adjustmentValues(op))
+                    "filter" -> filter(bitmap, op)
                     "resize" -> {
                         val w = number(op,"width"); val h = number(op,"height")
                         checkSize(w,h)
@@ -255,7 +273,7 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
     override fun renderPreview(sessionId: String, operationsJson: String, promise: Promise) = work(promise) {
         val s=session(sessionId)
         val data=if (operationsJson.trimStart().startsWith("{")) {
-            adjustmentDraft(s,JSONObject(operationsJson).getJSONObject("draft"))
+            editingDraft(s,JSONObject(operationsJson).getJSONObject("draft"))
         } else preview(s,operationsJson)
         promise.resolve(data.toString())
     }
