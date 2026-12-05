@@ -1,3 +1,4 @@
+import {aiVideoPlan} from '../domain/aiVideoPlan';
 import {blurPayload,type BlurSettings} from "../domain/blurPlan";
 import {validateMp3, type Mp3Settings} from '../domain/mp3Plan';
 import {makeAudioClip,audioPayload,type AudioClip,type AudioSettings} from '../domain/audioPlan';
@@ -65,4 +66,10 @@ export async function blurFrame(uri:string,positionMs:number):Promise<{uri:strin
 }
 export async function blurToGallery(uri:string,durationMs:number,settings:BlurSettings):Promise<string> {
   return native().blurToGallery(uri,durationMs,blurPayload(settings,durationMs));
+}
+
+export async function aiVideoToGallery(uri:string,range:TrimRange,durationMs:number):Promise<string>{
+ const plan=aiVideoPlan(range,durationMs);
+ if(!/^(content|file):\/\//.test(uri))throw new Error('Select a local video.');
+ return native().aiVideoToGallery(uri,plan.startMs,plan.endMs);
 }

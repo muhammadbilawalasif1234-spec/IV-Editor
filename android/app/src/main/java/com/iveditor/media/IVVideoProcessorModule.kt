@@ -61,6 +61,8 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
         var ffmpegSessionId: Long? = null
         var mp3Progress = -1.0
         var stagedInput: File? = null
+        var aiFrames: File? = null
+        @Volatile var aiProgress = 0.0
     }
     private var active: Job? = null
     private val audioRequest = 41726
@@ -436,6 +438,69 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
         }
     }
 
+    override fun aiVideoToGallery(uri: String, startMs: Double, endMs: Double, promise: Promise) {
+        main.post {
+            if (active != null || audioPicker != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
+            if (!validTime(startMs) || !validTime(endMs) || endMs-startMs !in 1000.0..3000.0 || (endMs-startMs)%100.0 != 0.0) {
+                promise.reject("E_RANGE", "Select a 1–3 second AI video segment in 100 ms steps."); return@post
+            }
+            val source=Uri.parse(uri)
+            if (source.scheme !in listOf("content","file")) { promise.reject("E_URI","Select a local video."); return@post }
+            if (Build.VERSION.SDK_INT < 29 && context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                promise.reject("E_PERMISSION","Storage permission is required on Android 7–9."); return@post
+            }
+            val job=Job(File(context.cacheDir,"iv-ai-${UUID.randomUUID()}.mp4"),promise)
+            val dir=File(context.cacheDir,"iv-ai-frames-${UUID.randomUUID()}")
+            job.aiFrames=dir
+            active=job
+            Thread({
+                try {
+                    val prepared=AiVideoFrames.prepare(context,source,startMs.toLong(),endMs.toLong(),dir,{job.cancelled}) { p -> job.aiProgress=p*0.75 }
+                    main.post finishPreparation@{
+                        if(active !== job) { dir.deleteRecursively(); return@finishPreparation }
+                        if(job.cancelled) { fail(job,"E_CANCELLED",IOException("AI video export cancelled.")); return@finishPreparation }
+                        try {
+                            val items=prepared.frames.map { frame ->
+                                val item=MediaItem.Builder().setUri(Uri.fromFile(frame)).setMimeType(MimeTypes.IMAGE_PNG)
+                                    .setImageDurationMs(AiVideoFrames.FRAME_MS).build()
+                                EditedMediaItem.Builder(item).setFrameRate(AiVideoFrames.FPS).build()
+                            }
+                            val video=EditedMediaItemSequence.Builder(items).build()
+                            val composition=if(prepared.hasAudio) {
+                                val clipping=MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs.toLong()).setEndPositionMs(endMs.toLong()).build()
+                                val audioItem=EditedMediaItem.Builder(MediaItem.Builder().setUri(source).setClippingConfiguration(clipping).build()).setRemoveVideo(true).build()
+                                Composition.Builder(video,EditedMediaItemSequence.Builder(audioItem).build()).setTransmuxAudio(false).setTransmuxVideo(false).build()
+                            } else Composition.Builder(video).setTransmuxVideo(false).build()
+                            val transformer=Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                .addListener(object:Transformer.Listener {
+                                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                        if(active !== job) return
+                                        job.publishing=true
+                                        Thread({
+                                            try {
+                                                require(job.file.isFile && job.file.length()>0 && exportResult.videoFrameCount>0) { "No playable AI video was exported." }
+                                                val result=publish(job.file)
+                                                main.post { if(active === job) { active=null; job.promise.resolve(result) } }
+                                            } catch(e:Exception) { main.post { fail(job,"E_SAVE",e) } }
+                                            finally { job.file.delete(); dir.deleteRecursively() }
+                                        },"IVAiPublish").start()
+                                    }
+                                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                                        fail(job,"E_AI_VIDEO",exportException)
+                                    }
+                                }).build()
+                            job.transformer=transformer
+                            transformer.start(composition,job.file.absolutePath)
+                        } catch(e:Exception) { fail(job,"E_AI_VIDEO",e) }
+                    }
+                } catch(e:Throwable) {
+                    dir.deleteRecursively()
+                    main.post { fail(job,if(job.cancelled) "E_CANCELLED" else "E_AI_VIDEO",IOException(e.message ?: "AI video processing failed.",e)) }
+                }
+            },"IVAiFrames").start()
+        }
+    }
+
     private fun finishMp3Failure(job: Job, code: String, message: String) {
         if (active !== job) return
         active = null
@@ -448,6 +513,7 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
         if (active !== job) return
         active = null
         job.file.delete()
+        job.aiFrames?.deleteRecursively()
         job.promise.reject(code, error.message ?: "Video processing failed.", error)
     }
 
@@ -457,10 +523,11 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
             if (job == null) { promise.resolve(-1.0); return@post }
             if (job.publishing) { promise.resolve(-2.0); return@post }
             if (job.mp3) { promise.resolve(job.mp3Progress); return@post }
+            if(job.aiFrames != null && job.transformer == null) { promise.resolve(job.aiProgress); return@post }
             try {
                 val holder = ProgressHolder()
                 val state = job.transformer?.getProgress(holder)
-                promise.resolve(if (state == Transformer.PROGRESS_STATE_AVAILABLE) holder.progress.toDouble() else -1.0)
+                promise.resolve(if(job.aiFrames != null) { if(state == Transformer.PROGRESS_STATE_AVAILABLE) 75.0+holder.progress*0.25 else 75.0 } else if (state == Transformer.PROGRESS_STATE_AVAILABLE) holder.progress.toDouble() else -1.0)
             } catch (e: Exception) { promise.reject("E_PROGRESS", e) }
         }
     }
@@ -477,8 +544,13 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
                     promise.resolve(true)
                     return@post
                 }
+                if(job.aiFrames != null && job.transformer == null) {
+                    if(job.cancelled) { promise.resolve(false); return@post }
+                    job.cancelled=true; promise.resolve(true); return@post
+                }
                 job.transformer?.cancel()
                 active = null
+                job.aiFrames?.deleteRecursively()
                 job.file.delete()
                 job.promise.reject("E_CANCELLED", "Video export cancelled.")
                 promise.resolve(true)
@@ -496,9 +568,12 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
                 if (job.mp3) {
                     job.cancelled = true
                     try { job.ffmpegSessionId?.let { FFmpegKit.cancel(it) } } catch (_: Exception) {}
+                } else if(job.aiFrames != null && job.transformer == null) {
+                    job.cancelled=true
                 } else {
                     try { job.transformer?.cancel() } catch (_: Exception) {}
                     active = null
+                    job.aiFrames?.deleteRecursively()
                     job.file.delete()
                     job.promise.reject("E_CANCELLED", "React Native instance closed.")
                 }
