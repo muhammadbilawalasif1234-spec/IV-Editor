@@ -185,6 +185,38 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
         } catch (e: Throwable) { file.delete(); throw e }
         finally { bitmap.recycle() }
     }
+    // Cache a private copy rather than retaining a temporary gallery URI in undo history.
+    private fun stageBackground(s: Session, uri: String): JSONObject {
+        val files=s.dir.listFiles()?.filter { it.name.startsWith("background-") } ?: emptyList()
+        require(files.size<8) { "Maximum 8 background imports per session. Reopen the photo to start a new session." }
+        val id=UUID.randomUUID().toString(); val file=File(s.dir,"background-$id")
+        try {
+            copySource(uri,file)
+            require(files.sumOf { it.length() }+file.length()<=256L*1024*1024) { "Background cache limit exceeded." }
+            decode(file).recycle()
+            return JSONObject().put("backgroundId",id)
+        } catch(e:Throwable) { file.delete(); throw e }
+    }
+    private fun aiBackground(s:Session, bitmap:Bitmap, op:JSONObject):Bitmap {
+        var background:Bitmap?=null
+        try {
+            val color=when(op.getString("mode")) {
+                "transparent" -> null
+                "color" -> { val value=op.getString("color"); require(Regex("#[0-9a-fA-F]{6}").matches(value)) { "Invalid background color." }; Color.parseColor(value) }
+                "image" -> {
+                    val id=op.getString("backgroundId")
+                    require(Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}").matches(id)) { "Invalid background image ID." }
+                    val file=File(s.dir,"background-$id"); require(file.isFile) { "Background image is missing from this session." }
+                    background=decode(file); null
+                }
+                else -> error("Invalid background mode.")
+            }
+            return AiBackgroundRemoval.apply(context,bitmap,color,background)
+        } catch(e:LinkageError) {
+            android.util.Log.e("IVAiBackground","ONNX initialization failed",e)
+            throw IllegalStateException("AI runtime could not load. Check Android logs (IVAiBackground).",e)
+        } finally { background?.recycle() }
+    }
     private fun render(s: Session, operationsJson: String): Bitmap {
         val operations = JSONArray(operationsJson)
         require(operations.length() <= 40) { "Maximum 40 operations per session." }
@@ -214,6 +246,7 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
                     }
                     "adjust" -> adjust(bitmap, adjustmentValues(op))
                     "filter" -> filter(bitmap, op)
+                    "aiBackground" -> aiBackground(s,bitmap,op)
                     "aiUpscale" -> {
                         checkSize(bitmap.width*3,bitmap.height*3)
                         try { AiSuperResolution.upscale(context,bitmap) }
@@ -281,7 +314,9 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
     override fun renderPreview(sessionId: String, operationsJson: String, promise: Promise) = work(promise) {
         val s=session(sessionId)
         val data=if (operationsJson.trimStart().startsWith("{")) {
-            editingDraft(s,JSONObject(operationsJson).getJSONObject("draft"))
+            val request=JSONObject(operationsJson)
+            if(request.has("stageBackground")) stageBackground(s,request.getString("stageBackground"))
+            else editingDraft(s,request.getJSONObject("draft"))
         } else preview(s,operationsJson)
         promise.resolve(data.toString())
     }

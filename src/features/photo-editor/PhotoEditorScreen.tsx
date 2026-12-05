@@ -5,6 +5,8 @@ import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {useTheme} from '../../app-kit';
 import {MediaDetails} from '../../core/media/MediaDetails';
 import type {RootStackParamList} from '../../app/navigation/types';
+import {pickMedia} from '../media-picker/pickMedia';
+import {BACKGROUND_COLORS} from './domain/backgroundRemoval';
 import {AI_MAX_SIDE} from './domain/aiUpscale';
 import {integer} from './domain/photoOperations';
 import {errorMessage, usePhotoEditor} from './hooks/usePhotoEditor';
@@ -26,6 +28,8 @@ export function PhotoEditorScreen({route}: Props) {
   const [rw, setRW] = useState(''); const [rh, setRH] = useState('');
   const [quality, setQuality] = useState('90');
   const [format, setFormat] = useState<ImageFormat>('jpeg');
+  const [pickingBackground,setPickingBackground]=useState(false);
+  const [backgroundColor,setBackgroundColor]=useState<string>('#FFFFFF');
   const [failed, setFailed] = useState(false);
   const shown = original ? session : preview;
   useEffect(() => {
@@ -34,12 +38,22 @@ export function PhotoEditorScreen({route}: Props) {
     setRW(String(preview.width)); setRH(String(preview.height));
   }, [preview]);
   useEffect(() => setFailed(false), [shown?.uri]);
-  const disabled = busy || !preview;
+  const disabled = busy || pickingBackground || !preview;
+  const backgroundDisabled=disabled || failed || history.present.length>=40;
+  async function chooseBackground() {
+    if(backgroundDisabled) return;
+    setPickingBackground(true); editor.setError(null);
+    try {
+      const chosen=await pickMedia('photo');
+      if(chosen){setOriginal(false);await editor.applyBackgroundImage(chosen.uri);}
+    } catch(e){editor.setError(errorMessage(e));}
+    finally{setPickingBackground(false);}
+  }
   const run = (fn: () => void) => { try { fn(); } catch (e) { editor.setError(errorMessage(e)); } };
   const field = (label: string, value: string, change: (v: string) => void) => (
     <View style={styles.field}>
       <Text style={{color: colors.textSecondary}}>{label}</Text>
-      <TextInput value={value} onChangeText={change} keyboardType="number-pad" editable={!busy}
+      <TextInput value={value} onChangeText={change} keyboardType="number-pad" editable={!busy && !pickingBackground}
         accessibilityLabel={label} style={[styles.input, {color: colors.textPrimary, borderColor: colors.border}]} />
     </View>
   );
@@ -71,6 +85,14 @@ export function PhotoEditorScreen({route}: Props) {
         {preview && Math.max(preview.width,preview.height)<=AI_MAX_SIDE && <Text style={{color:colors.textSecondary}}>Output: {preview.width*3} × {preview.height*3}</Text>}
         <Button title="AI upscale 3×" disabled={disabled || failed || !preview || Math.max(preview.width,preview.height)>AI_MAX_SIDE || history.present.length>=40} onPress={()=>{setOriginal(false);void editor.apply({type:'aiUpscale'});}}/>
         <Text style={{color:colors.textSecondary}}>AI processing can take time on slower devices. Undo or show original to compare.</Text>
+        <Text style={[styles.heading,{color:colors.textPrimary}]}>AI background removal</Text>
+        <Text style={{color:colors.textSecondary}}>Detect the main subject offline. Choose transparency, a color or a photo. Undo before trying another background.</Text>
+        <Button title="Remove background (PNG)" disabled={backgroundDisabled} onPress={()=>{setOriginal(false);setFormat('png');void editor.apply({type:'aiBackground',mode:'transparent'});}}/>
+        <View style={styles.row}>{BACKGROUND_COLORS.map(color=><View key={color} style={{borderWidth:2,borderColor:backgroundColor===color?colors.primary:colors.border,borderRadius:6,padding:2}}><Button title={color} color={color==='#FFFFFF'?'#666666':color} disabled={backgroundDisabled} onPress={()=>setBackgroundColor(color)}/></View>)}</View>
+        <Text style={{color:colors.textSecondary}}>Selected color: {backgroundColor}</Text>
+        <Button title="Replace with selected color" disabled={backgroundDisabled} onPress={()=>{setOriginal(false);void editor.apply({type:'aiBackground',mode:'color',color:backgroundColor});}}/>
+        <Button title="Choose background photo" disabled={backgroundDisabled} onPress={()=>void chooseBackground()}/>
+        <Text style={{color:colors.textSecondary}}>PNG preserves transparency. Background photos are center-cropped to fit the subject image.</Text>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>Resize (exact dimensions; may stretch)</Text>
         <View style={styles.row}>{field('Resize width',rw,setRW)}{field('Resize height',rh,setRH)}</View>
         <Button title="Apply resize" disabled={disabled} onPress={()=>run(()=>void editor.apply({type:'resize',width:integer(rw,'Width',1),height:integer(rh,'Height',1)}))}/>
@@ -81,8 +103,8 @@ export function PhotoEditorScreen({route}: Props) {
         </View>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>Export to gallery</Text>
         <View style={styles.row}>
-          <Button title={format==='jpeg'?'JPEG (selected)':'JPEG'} disabled={busy} onPress={()=>setFormat('jpeg')}/>
-          <Button title={format==='png'?'PNG (selected)':'PNG'} disabled={busy} onPress={()=>setFormat('png')}/>
+          <Button title={format==='jpeg'?'JPEG (selected)':'JPEG'} disabled={busy || pickingBackground} onPress={()=>setFormat('jpeg')}/>
+          <Button title={format==='png'?'PNG (selected)':'PNG'} disabled={busy || pickingBackground} onPress={()=>setFormat('png')}/>
         </View>
         {format==='jpeg' && field('JPEG quality (1–100)',quality,setQuality)}
         <Text style={{color:colors.textSecondary}}>JPEG uses a white background for transparent pixels. PNG preserves transparency.</Text>

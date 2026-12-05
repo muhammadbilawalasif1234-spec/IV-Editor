@@ -1,3 +1,4 @@
+import {validateBackground, type BackgroundOperation} from './backgroundRemoval';
 import {aiUpscaleSize} from './aiUpscale';
 import {validateFilter, type FilterOperation} from './filters';
 import {validateAdjustments, type AdjustmentValues} from './adjustments';
@@ -9,6 +10,7 @@ export type PhotoOperation =
   | { type: 'resize'; width: number; height: number }
   | { type: 'adjust'; values: AdjustmentValues }
   | { type: 'aiUpscale' }
+  | BackgroundOperation
   | FilterOperation;
 export const MAX_PIXELS = 12_000_000;
 export const MAX_SIDE = 8192;
@@ -47,6 +49,7 @@ export function outputSize(size: Size, operations: readonly PhotoOperation[]): S
         break;
       case 'adjust': validateAdjustments(op.values); break;
       case 'filter': validateFilter(op); break;
+      case 'aiBackground': validateBackground(op); break;
       case 'aiUpscale': current = validateSize(aiUpscaleSize(current)); break;
       case 'resize': current = validateSize({width: op.width, height: op.height}); break;
       default: throw new Error('Unsupported operation.');

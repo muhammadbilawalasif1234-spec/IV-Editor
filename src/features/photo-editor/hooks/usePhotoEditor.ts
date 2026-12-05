@@ -27,12 +27,13 @@ export function usePhotoEditor(uri: string) {
     return () => { context.live = false; if (context.id) void engine.closeSession(context.id).catch(console.warn); };
   }, [uri]);
 
-  async function change(makeNext: (h: History, s: ImageSession) => History) {
+  async function change(makeNext: (h: History, s: ImageSession) => History | Promise<History>) {
     const ctx = active.current;
     if (!ctx?.live || !ctx.id || !ctx.session || ctx.busy) return;
     ctx.busy = true; setBusy(true); setError(null); setSaved(null);
     try {
-      const next = makeNext(ctx.history, ctx.session);
+      const next = await makeNext(ctx.history, ctx.session);
+      if (!ctx.live) return;
       if (next === ctx.history) return;
       const result = await engine.renderPreview(ctx.id, next.present);
       if (ctx.live) { ctx.history = next; setHistory(next); setPreview(result); }
@@ -52,6 +53,11 @@ export function usePhotoEditor(uri: string) {
   return {
     session, preview, history, busy, error, saved, setError,
     apply: (op: PhotoOperation) => change((h, s) => append(h, op, s)),
+    applyBackgroundImage: (uri:string) => change(async (h,s) => {
+      if(h.present.length>=40) throw new Error('Maximum 40 operations per session.');
+      const id=await engine.stageBackground(s.sessionId,uri);
+      return append(h,{type:'aiBackground',mode:'image',backgroundId:id},s);
+    }),
     undo: () => change(undo), redo: () => change(redo), reset: () => change(reset), save,
   };
 }

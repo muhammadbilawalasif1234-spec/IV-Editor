@@ -18,6 +18,11 @@ export async function openSession(uri: string): Promise<ImageSession> {
 export async function renderPreview(id: string, ops: readonly PhotoOperation[]): Promise<ImageResult> {
   return JSON.parse(await processor().renderPreview(id, JSON.stringify(ops))) as ImageResult;
 }
+export async function stageBackground(id: string, uri: string): Promise<string> {
+  const result=JSON.parse(await processor().renderPreview(id,JSON.stringify({stageBackground:uri})));
+  if(typeof result.backgroundId !== 'string') throw new Error('Background import failed.');
+  return result.backgroundId;
+}
 export async function exportImage(id: string, ops: readonly PhotoOperation[], format: ImageFormat, quality: number): Promise<ImageResult> {
   if (!Number.isInteger(quality) || quality < 1 || quality > 100) throw new Error('JPEG quality must be 1–100.');
   if (Platform.OS === 'android' && Number(Platform.Version) < 29) {
