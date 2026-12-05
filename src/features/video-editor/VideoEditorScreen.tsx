@@ -1,85 +1,100 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {ActivityIndicator,Alert,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import Video from 'react-native-video';
-import {useIsFocused, usePreventRemove} from '@react-navigation/native';
+import {useIsFocused,usePreventRemove} from '@react-navigation/native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {useTheme} from '../../app-kit';
 import {MediaDetails} from '../../core/media/MediaDetails';
 import type {RootStackParamList} from '../../app/navigation/types';
 import {TrimTimeline} from './components/TrimTimeline';
-import {formatTime, fullRange, type TrimRange} from './domain/trimRange';
-import {cancelExport, ensureVideoSavePermission, getExportProgress, trimToGallery} from './services/VideoProcessor';
+import {SplitTimeline} from './components/SplitTimeline';
+import {formatTime,fullRange,type TrimRange} from './domain/trimRange';
+import {clampSplit,defaultCut,retainedRanges,splitRanges,totalRangeDuration} from './domain/cutSplit';
+import {cancelExport,cutToGallery,ensureVideoSavePermission,getExportProgress,trimToGallery} from './services/VideoProcessor';
 
-type Props = NativeStackScreenProps<RootStackParamList,'VideoEditor'>;
-export function VideoEditorScreen({route}: Props) {
+type Props=NativeStackScreenProps<RootStackParamList,'VideoEditor'>;
+type Mode='trim'|'cut'|'split';
+type Saved={uri:string;label:string};
+type Preview={range:TrimRange;label:string};
+export function VideoEditorScreen({route}:Props){
   const {asset}=route.params;
   const {colors,spacing}=useTheme();
   const focused=useIsFocused();
   const [duration,setDuration]=useState<number|null>(null);
-  const [range,setRange]=useState<TrimRange|null>(null);
-  const [previewRange,setPreviewRange]=useState(false);
+  const [mode,setMode]=useState<Mode>('trim');
+  const [trimRange,setTrimRange]=useState<TrimRange|null>(null);
+  const [cutRange,setCutRange]=useState<TrimRange|null>(null);
+  const [splitAt,setSplitAt]=useState(0);
+  const [preview,setPreview]=useState<Preview|null>(null);
+  const [viewOutput,setViewOutput]=useState<Saved|null>(null);
+  const [saved,setSaved]=useState<Saved[]>([]);
   const [busy,setBusy]=useState(false);
   const [progress,setProgress]=useState(-1);
   const [error,setError]=useState<string|null>(null);
   const [playbackError,setPlaybackError]=useState(false);
-  const [output,setOutput]=useState<string|null>(null);
-  const [showOutput,setShowOutput]=useState(false);
-  const lock=useRef(false);
-  const alive=useRef(true);
+  const lock=useRef(false),alive=useRef(true),knownDuration=useRef<number|null>(null);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;}},[]);
   usePreventRemove(busy,()=>Alert.alert('Export in progress','Cancel the export or allow it to finish before leaving.'));
-  const uri=showOutput&&output?output:asset.uri;
-  const cropStart=previewRange&&!showOutput?range?.startMs:undefined;
-  const cropEnd=previewRange&&!showOutput?range?.endMs:undefined;
+  const original=()=>{setPreview(null);setViewOutput(null);setPlaybackError(false);};
+  const showRange=(range:TrimRange,label:string)=>{setViewOutput(null);setPreview({range,label});setPlaybackError(false);setError(null);};
+  const uri=viewOutput?.uri??asset.uri;
+  const cropStart=!viewOutput?preview?.range.startMs:undefined,cropEnd=!viewOutput?preview?.range.endMs:undefined;
   const source=useMemo(()=>({uri,...(cropStart!==undefined&&cropEnd!==undefined?{cropStart,cropEnd}:{})}),[uri,cropStart,cropEnd]);
-  const sourceKey=showOutput&&output?`export:${output}`:previewRange&&range?`range:${range.startMs}:${range.endMs}`:'original';
-  useEffect(()=>{
-    if (!busy) return;
-    let disposed=false, polling=false;
-    const id=setInterval(async()=>{
-      if(polling)return;
-      polling=true;
-      try {const p=await getExportProgress();if(!disposed)setProgress(p);} catch {/* export promise reports native errors */} finally {polling=false;}
-    },400);
-    return()=>{disposed=true;clearInterval(id);};
-  },[busy]);
-  const change=(r:TrimRange)=>{setRange(r);setPreviewRange(false);setShowOutput(false);setPlaybackError(false);setError(null);};
-  const reset=()=>{if(duration)change(fullRange(duration));};
-  const startExport=async()=>{
-    if(lock.current||!range||!duration||playbackError)return;
-    lock.current=true;setError(null);setOutput(null);setShowOutput(false);setBusy(true);setProgress(-1);
-    try {
-      await ensureVideoSavePermission();
-      if(!alive.current)return;
-      const uri=await trimToGallery(asset.uri,range,duration);
-      if(alive.current){setOutput(uri);setPreviewRange(false);Alert.alert('Video saved','The trimmed MP4 was saved to Movies/IVEditor.');}
-    } catch(e) {
-      if(alive.current){const err=e as {code?:string;message?:string};setError(err.code==='E_CANCELLED'?'Export cancelled.':err.message||String(e));}
-    } finally {lock.current=false;if(alive.current){setBusy(false);setProgress(-1);}}
+  const key=viewOutput?`export:${viewOutput.uri}`:preview?`range:${cropStart}:${cropEnd}`:'original';
+  useEffect(()=>{if(!busy)return;let disposed=false,polling=false;const timer=setInterval(async()=>{if(polling)return;polling=true;try{const p=await getExportProgress();if(!disposed)setProgress(p);}catch{/* export promise handles errors */}finally{polling=false;}},400);return()=>{disposed=true;clearInterval(timer);};},[busy]);
+  const selectMode=(next:Mode)=>{if(busy)return;setMode(next);original();setError(null);};
+  const changeRange=(r:TrimRange)=>{if(mode==='cut')setCutRange(r);else setTrimRange(r);original();setError(null);};
+  const changeSplit=(ms:number)=>{setSplitAt(ms);original();setError(null);};
+  const reset=()=>{if(!duration)return;if(mode==='trim')setTrimRange(fullRange(duration));else if(mode==='cut'&&duration>=2)setCutRange(defaultCut(duration));else if(mode==='split'&&duration>=2)setSplitAt(clampSplit(duration/2,duration));original();setError(null);};
+  const exportFile=async(kind:'trim'|'cut',range:TrimRange,label:string)=>{
+    if(lock.current||!duration)return;
+    lock.current=true;setBusy(true);setError(null);setProgress(-1);original();
+    try{
+      await ensureVideoSavePermission();if(!alive.current)return;
+      const output=kind==='cut'?await cutToGallery(asset.uri,range,duration):await trimToGallery(asset.uri,range,duration);
+      if(alive.current){setSaved(old=>[{uri:output,label},...old.filter(x=>x.label!==label)].slice(0,4));Alert.alert('Video saved',`${label} was saved to Movies/IVEditor.`);}
+    }catch(e){if(alive.current){const err=e as {code?:string;message?:string};setError(err.code==='E_CANCELLED'?'Export cancelled.':err.message||String(e));}}
+    finally{lock.current=false;if(alive.current){setBusy(false);setProgress(-1);}}
   };
-  const cancel=async()=>{try{const cancelled=await cancelExport();if(!cancelled)Alert.alert('Cannot cancel now','Export has not started or the completed file is being saved.');}catch(e){setError(e instanceof Error?e.message:String(e));}};
-  const ready=!!duration&&!!range&&!busy&&!playbackError;
-  const action=(label:string,onPress:()=>void,disabled=false)=> <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled} style={[styles.button,{backgroundColor:colors.primary},disabled&&{opacity:.45}]}><Text style={{color:colors.background,fontWeight:'600',textAlign:'center'}}>{label}</Text></Pressable>;
+  const cancel=async()=>{try{if(!await cancelExport())Alert.alert('Cannot cancel now','Export has not started or the completed file is being saved.');}catch(e){setError(e instanceof Error?e.message:String(e));}};
+  const ready=!!duration&&!busy&&!playbackError;
+  const kept=useMemo(()=>{if(!cutRange||!duration)return [];try{return retainedRanges(cutRange,duration);}catch{return [];}},[cutRange,duration]);
+  const parts=useMemo(()=>duration&&duration>=2&&splitAt>0&&splitAt<duration?splitRanges(splitAt,duration):null,[duration,splitAt]);
+  const action=(label:string,onPress:()=>void,disabled=false,selected=false)=><Pressable key={label} accessibilityRole="button" accessibilityState={{disabled,selected}} onPress={onPress} disabled={disabled} style={[styles.button,{backgroundColor:colors.primary},selected&&{borderWidth:2,borderColor:colors.accent},disabled&&{opacity:.45}]}><Text style={{color:colors.background,fontWeight:'600',textAlign:'center'}}>{label}</Text></Pressable>;
   return <SafeAreaView edges={['bottom','left','right']} style={[styles.root,{backgroundColor:colors.background}]}>
     <ScrollView contentContainerStyle={{padding:spacing.lg,gap:12}}>
-      <Text style={{color:colors.textPrimary,fontWeight:'600'}}>{showOutput?'Exported MP4':previewRange?'Selected range preview':'Original video'}</Text>
-      {busy ? <View style={[styles.preview,styles.processing]}><ActivityIndicator color="#fff"/><Text style={{color:'#fff'}}>Video playback released during export</Text></View> :
-      <Video key={sourceKey} source={source} style={styles.preview} controls resizeMode="contain" paused={!focused} playInBackground={false} playWhenInactive={false}
-        onLoad={data=>{
-          if(!previewRange&&!showOutput){try {const ms=Math.round(data.duration*1000);const initial=fullRange(ms);setDuration(ms);setRange(old=>old&&old.endMs<=ms?old:initial);}catch(e){setError(e instanceof Error?e.message:String(e));setDuration(null);setRange(null);}}
-          setPlaybackError(false);
-        }} onError={()=>{setPlaybackError(true);setError('Unable to play this video or selected range. Try the original preview or a supported local MP4.');}} />}
+      <Text style={{color:colors.textPrimary,fontWeight:'600'}}>{viewOutput?`Export: ${viewOutput.label}`:preview?preview.label:'Original video'}</Text>
+      {busy?<View style={[styles.preview,styles.processing]}><ActivityIndicator color="#fff"/><Text style={{color:'#fff'}}>Playback released during export</Text></View>:<Video key={key} source={source} style={styles.preview} controls resizeMode="contain" paused={!focused} playInBackground={false} playWhenInactive={false} onLoad={data=>{
+        if(!preview&&!viewOutput){try{const ms=Math.round(data.duration*1000);fullRange(ms);if(knownDuration.current!==ms){knownDuration.current=ms;setDuration(ms);setTrimRange(fullRange(ms));setCutRange(ms>=2?defaultCut(ms):null);setSplitAt(ms>=2?clampSplit(ms/2,ms):0);}}catch(e){setError(e instanceof Error?e.message:String(e));knownDuration.current=null;setDuration(null);setTrimRange(null);setCutRange(null);}}
+        setPlaybackError(false);
+      }} onError={()=>{setPlaybackError(true);setError('Unable to play this source or selected range. Try Original or a supported local MP4.');}}/>}
       <MediaDetails asset={{...asset,durationMs:duration??asset.durationMs}}/>
-      {duration&&range?<>
-        <TrimTimeline durationMs={duration} range={range} disabled={busy} onChange={change}/>
-        <Text style={{color:colors.textPrimary,fontWeight:'600'}}>Selected duration: {formatTime(range.endMs-range.startMs)}</Text>
-        <View style={styles.row}>{action('Preview selection',()=>{setShowOutput(false);setPreviewRange(true);setPlaybackError(false);},!ready)}{action('Original',()=>{setPreviewRange(false);setShowOutput(false);setPlaybackError(false);},busy)}</View>
-        {action('Reset trim',reset,busy)}
-        {action('Export trimmed MP4',()=>{void startExport();},!ready)}
-      </>:<Text style={{color:colors.textSecondary}}>Loading video duration…</Text>}
+      <View style={styles.row}>{action('Original',original,busy)}</View>
+      <View style={styles.row}>{(['trim','cut','split'] as const).map(m=>action(m==='trim'?'Trim':m==='cut'?'Cut / remove':'Split',()=>selectMode(m),busy||!duration||(m!=='trim'&&duration<2),mode===m))}</View>
+      {duration&&mode==='trim'&&trimRange?<>
+        <TrimTimeline durationMs={duration} range={trimRange} disabled={busy} onChange={changeRange}/>
+        <Text style={{color:colors.textPrimary}}>Keep: {formatTime(trimRange.endMs-trimRange.startMs)}</Text>
+        {action('Preview selection',()=>showRange(trimRange,'Selected trim preview'),!ready)}
+        {action('Export trimmed MP4',()=>{void exportFile('trim',trimRange,'Trimmed MP4');},!ready)}
+      </>:null}
+      {duration&&mode==='cut'&&cutRange?<>
+        <TrimTimeline mode="cut" durationMs={duration} range={cutRange} disabled={busy} onChange={changeRange}/>
+        <Text style={{color:colors.textPrimary}}>Remove: {formatTime(cutRange.endMs-cutRange.startMs)} · Output: {formatTime(totalRangeDuration(kept))}</Text>
+        {!kept.length?<Text style={{color:colors.error}}>Cannot remove the entire video. Adjust the handles.</Text>:null}
+        {action('Preview area to remove',()=>showRange(cutRange,'Area to be removed'),!ready)}
+        {kept.map((r,i)=>action(`Preview retained ${kept.length===1?'clip':i===0?'part A':'part B'} (${formatTime(r.endMs-r.startMs)})`,()=>showRange(r,'Retained clip preview'),!ready))}
+        <Text style={{color:colors.textSecondary}}>Retained clips are previewed separately. Play the exported MP4 to verify the joined result.</Text>
+        {action('Remove selection & export MP4',()=>{void exportFile('cut',cutRange,'Cut MP4');},!ready||!kept.length)}
+      </>:null}
+      {duration&&mode==='split'&&parts?<>
+        <SplitTimeline durationMs={duration} atMs={splitAt} disabled={busy} onChange={changeSplit}/>
+        <Text style={{color:colors.textSecondary}}>Split produces two independent MP4 files. Export each part separately.</Text>
+        {parts.map((r,i)=><View key={i} style={{gap:8}}><Text style={{color:colors.textPrimary,fontWeight:'600'}}>Part {i===0?'A':'B'}: {formatTime(r.startMs)} – {formatTime(r.endMs)}</Text><View style={styles.row}>{action(`Preview ${i===0?'A':'B'}`,()=>showRange(r,`Part ${i===0?'A':'B'} preview`),!ready)}{action(`Export part ${i===0?'A':'B'}`,()=>{void exportFile('trim',r,`Split part ${i===0?'A':'B'}`);},!ready)}</View></View>)}
+      </>:null}
+      {duration?action('Reset selection',reset,busy):<Text style={{color:colors.textSecondary}}>Loading video duration…</Text>}
       {busy&&<View style={{gap:8}}><ActivityIndicator color={colors.primary}/><Text style={{color:colors.textPrimary}}>{progress===-2?'Saving completed MP4…':progress<0?'Preparing / processing video…':`Exporting: ${Math.round(progress)}%`}</Text>{progress>=0&&<View style={styles.progressTrack}><View style={{height:6,width:`${Math.max(0,Math.min(100,progress))}%`,backgroundColor:colors.primary}}/></View>}{action('Cancel export',()=>{void cancel();},progress===-2)}</View>}
-      {output&&!busy&&<>{action('Play exported MP4',()=>{setShowOutput(true);setPreviewRange(false);setPlaybackError(false);})}<Text selectable style={{color:colors.textSecondary}}>Saved: {output}</Text></>}
+      {!busy&&saved.length>0&&<><Text style={{color:colors.textPrimary,fontWeight:'600'}}>Latest exports</Text>{saved.map(item=><View key={item.uri} style={{gap:4}}>{action(`Play ${item.label}`,()=>{setViewOutput(item);setPreview(null);setPlaybackError(false);setError(null);})}<Text selectable style={{color:colors.textSecondary}}>{item.uri}</Text></View>)}</>}
       {error&&<Text selectable style={{color:colors.error}}>{error}</Text>}
     </ScrollView>
   </SafeAreaView>;

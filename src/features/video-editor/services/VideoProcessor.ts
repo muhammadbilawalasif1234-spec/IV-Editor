@@ -1,5 +1,6 @@
 import {PermissionsAndroid, Platform} from 'react-native';
 import NativeVideoProcessor from '../../../core/native/specs/NativeIVVideoProcessor';
+import {retainedRanges} from '../domain/cutSplit';
 import {validateRange, type TrimRange} from '../domain/trimRange';
 
 function native() {
@@ -23,3 +24,8 @@ export async function trimToGallery(uri: string, range: TrimRange, durationMs: n
 }
 export async function getExportProgress(): Promise<number> { return native().getExportProgress(); }
 export async function cancelExport(): Promise<boolean> { return native().cancelExport(); }
+
+export async function cutToGallery(uri: string, range: TrimRange, durationMs: number): Promise<string> {
+  retainedRanges(range,durationMs);
+  return native().cutToGallery(uri,range.startMs,range.endMs,durationMs);
+}

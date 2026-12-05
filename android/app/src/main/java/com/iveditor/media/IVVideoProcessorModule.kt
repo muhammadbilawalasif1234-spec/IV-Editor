@@ -15,6 +15,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
@@ -40,15 +41,34 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
     private var active: Job? = null
 
     override fun trimToGallery(uri: String, startMs: Double, endMs: Double, promise: Promise) {
+        exportRanges(uri, listOf(startMs to endMs), promise)
+    }
+
+    override fun cutToGallery(uri: String, startMs: Double, endMs: Double, durationMs: Double, promise: Promise) {
+        if (!validTime(durationMs) || durationMs <= 0 || !validTime(startMs) || !validTime(endMs) ||
+            startMs >= endMs || endMs > durationMs || (startMs == 0.0 && endMs == durationMs)) {
+            promise.reject("E_RANGE", "Select a non-empty range that does not remove the entire video.")
+            return
+        }
+        val ranges = mutableListOf<Pair<Double, Double>>()
+        if (startMs > 0) ranges.add(0.0 to startMs)
+        if (endMs < durationMs) ranges.add(endMs to durationMs)
+        exportRanges(uri, ranges, promise)
+    }
+
+    private fun validTime(value: Double): Boolean = value.isFinite() && value >= 0 &&
+        value <= 86_400_000.0 && value == value.toLong().toDouble()
+
+    private fun exportRanges(uri: String, ranges: List<Pair<Double, Double>>, promise: Promise) {
         main.post {
             if (active != null) {
                 promise.reject("E_BUSY", "Another video export is active.")
                 return@post
             }
-            if (!startMs.isFinite() || !endMs.isFinite() || startMs < 0 || endMs <= startMs ||
-                startMs != startMs.toLong().toDouble() || endMs != endMs.toLong().toDouble() ||
-                endMs > 86_400_000.0) {
-                promise.reject("E_RANGE", "Select a valid video range (maximum source duration: 24 hours).")
+            if (ranges.isEmpty() || ranges.size > 2 || ranges.any { (start, end) ->
+                    !validTime(start) || !validTime(end) || end <= start
+                }) {
+                promise.reject("E_RANGE", "Select valid video ranges (maximum source duration: 24 hours).")
                 return@post
             }
             val source = Uri.parse(uri)
@@ -63,12 +83,14 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
             val job = Job(File(context.cacheDir, "iv-trim-${UUID.randomUUID()}.mp4"), promise)
             active = job
             try {
-                val clipping = MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(startMs.toLong())
-                    .setEndPositionMs(endMs.toLong())
-                    .build()
-                val item = MediaItem.Builder().setUri(source).setClippingConfiguration(clipping).build()
-                val edited = EditedMediaItem.Builder(item).build()
+                val items = ranges.map { (start, end) ->
+                    val clipping = MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(start.toLong())
+                        .setEndPositionMs(end.toLong())
+                        .build()
+                    val item = MediaItem.Builder().setUri(source).setClippingConfiguration(clipping).build()
+                    EditedMediaItem.Builder(item).build()
+                }
                 val transformer = Transformer.Builder(context)
                     .setVideoMimeType(MimeTypes.VIDEO_H264)
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
@@ -96,7 +118,17 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
                         }
                     }).build()
                 job.transformer = transformer
-                transformer.start(edited, job.file.absolutePath)
+                if (items.size == 1) {
+                    transformer.start(items.first(), job.file.absolutePath)
+                } else {
+                    // Media3 1.8.0: consecutive clipped items, transcoded rather than transmuxed.
+                    val sequence = EditedMediaItemSequence.Builder(items).build()
+                    val composition = Composition.Builder(sequence)
+                        .setTransmuxAudio(false)
+                        .setTransmuxVideo(false)
+                        .build()
+                    transformer.start(composition, job.file.absolutePath)
+                }
             } catch (e: Exception) { fail(job, "E_EXPORT", e) }
         }
     }
