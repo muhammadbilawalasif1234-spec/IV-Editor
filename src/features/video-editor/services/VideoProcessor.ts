@@ -1,5 +1,6 @@
 import {PermissionsAndroid, Platform} from 'react-native';
 import NativeVideoProcessor from '../../../core/native/specs/NativeIVVideoProcessor';
+import {compositionPayload, type VideoClip, type OutputCanvas} from '../domain/clipComposition';
 import {retainedRanges} from '../domain/cutSplit';
 import {validateRange, type TrimRange} from '../domain/trimRange';
 
@@ -28,4 +29,13 @@ export async function cancelExport(): Promise<boolean> { return native().cancelE
 export async function cutToGallery(uri: string, range: TrimRange, durationMs: number): Promise<string> {
   retainedRanges(range,durationMs);
   return native().cutToGallery(uri,range.startMs,range.endMs,durationMs);
+}
+
+export async function inspectVideo(uri:string):Promise<number> {
+  const duration=await native().inspectVideo(uri);
+  validateRange({startMs:0,endMs:duration},duration);
+  return duration;
+}
+export async function composeToGallery(clips:readonly VideoClip[],canvas:OutputCanvas):Promise<string> {
+  return native().composeToGallery(compositionPayload(clips),canvas);
 }

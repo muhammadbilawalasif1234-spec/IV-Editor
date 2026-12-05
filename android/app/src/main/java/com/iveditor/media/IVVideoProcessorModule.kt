@@ -3,6 +3,7 @@ package com.iveditor.media
 import android.Manifest
 import android.content.ContentValues
 import android.content.pm.PackageManager
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -12,10 +13,15 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.effect.Presentation
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
@@ -25,6 +31,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import org.json.JSONArray
 
 @UnstableApi
 class IVVideoProcessorModule(private val context: ReactApplicationContext) :
@@ -59,20 +66,62 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
     private fun validTime(value: Double): Boolean = value.isFinite() && value >= 0 &&
         value <= 86_400_000.0 && value == value.toLong().toDouble()
 
+    private data class Clip(val uri: String, val start: Double, val end: Double)
+
+    override fun inspectVideo(uri: String, promise: Promise) {
+        // Metadata access may block on a content provider; keep it off the UI thread.
+        Thread({
+            val retriever = MediaMetadataRetriever()
+            try {
+                val source = Uri.parse(uri)
+                require(source.scheme == "content" || source.scheme == "file") { "Select a local video." }
+                retriever.setDataSource(context, source)
+                require(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes") { "The selected file has no video track." }
+                val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull()
+                    ?: throw IOException("Cannot determine video duration.")
+                require(validTime(duration) && duration > 0) { "Unsupported video duration." }
+                promise.resolve(duration)
+            } catch (e: Exception) { promise.reject("E_METADATA", e.message ?: "Cannot read video metadata.", e) }
+            finally { try { retriever.release() } catch (_: Exception) {} }
+        }, "IVVideoMetadata").start()
+    }
+
+    override fun composeToGallery(clipsJson: String, canvas: String, promise: Promise) {
+        try {
+            require(clipsJson.length <= 262144) { "Composition data is too large." }
+            val size = when (canvas) {
+                "landscape" -> 1280 to 720
+                "portrait" -> 720 to 1280
+                "square" -> 720 to 720
+                else -> throw IllegalArgumentException("Unknown output canvas.")
+            }
+            val array = JSONArray(clipsJson)
+            require(array.length() in 1..12) { "Use 1–12 clips." }
+            val clips = (0 until array.length()).map { i ->
+                val item = array.getJSONObject(i)
+                Clip(item.getString("uri"), item.getDouble("startMs"), item.getDouble("endMs"))
+            }
+            exportClips(clips, size, promise)
+        } catch (e: Exception) { promise.reject("E_COMPOSITION", e.message ?: "Invalid composition.", e) }
+    }
+
     private fun exportRanges(uri: String, ranges: List<Pair<Double, Double>>, promise: Promise) {
+        exportClips(ranges.map { (start, end) -> Clip(uri, start, end) }, null, promise)
+    }
+
+    private fun exportClips(clips: List<Clip>, canvas: Pair<Int, Int>?, promise: Promise) {
         main.post {
             if (active != null) {
                 promise.reject("E_BUSY", "Another video export is active.")
                 return@post
             }
-            if (ranges.isEmpty() || ranges.size > 2 || ranges.any { (start, end) ->
-                    !validTime(start) || !validTime(end) || end <= start
-                }) {
+            if (clips.isEmpty() || clips.size > (if (canvas == null) 2 else 12) || clips.any {
+                    !validTime(it.start) || !validTime(it.end) || it.end <= it.start
+                } || clips.sumOf { it.end - it.start } > 86_400_000.0) {
                 promise.reject("E_RANGE", "Select valid video ranges (maximum source duration: 24 hours).")
                 return@post
             }
-            val source = Uri.parse(uri)
-            if (source.scheme != "content" && source.scheme != "file") {
+            if (clips.any { val scheme = Uri.parse(it.uri).scheme; scheme != "content" && scheme != "file" }) {
                 promise.reject("E_URI", "Select a local video file.")
                 return@post
             }
@@ -83,13 +132,25 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
             val job = Job(File(context.cacheDir, "iv-trim-${UUID.randomUUID()}.mp4"), promise)
             active = job
             try {
-                val items = ranges.map { (start, end) ->
+                val items = clips.map { clip ->
                     val clipping = MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(start.toLong())
-                        .setEndPositionMs(end.toLong())
+                        .setStartPositionMs(clip.start.toLong())
+                        .setEndPositionMs(clip.end.toLong())
                         .build()
-                    val item = MediaItem.Builder().setUri(source).setClippingConfiguration(clipping).build()
-                    EditedMediaItem.Builder(item).build()
+                    val item = MediaItem.Builder().setUri(Uri.parse(clip.uri)).setClippingConfiguration(clipping).build()
+                    val builder = EditedMediaItem.Builder(item)
+                    if (canvas != null) {
+                        // Each clip gets fresh processors: fit without cropping and normalize mono/stereo PCM.
+                        val mixer = ChannelMixingAudioProcessor().apply {
+                            putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1, 2))
+                            putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2, 2))
+                        }
+                        val resampler = SonicAudioProcessor().apply { setOutputSampleRateHz(48000) }
+                        builder.setEffects(Effects(listOf(mixer, resampler), listOf(
+                            Presentation.createForWidthAndHeight(canvas.first, canvas.second, Presentation.LAYOUT_SCALE_TO_FIT)
+                        )))
+                    }
+                    builder.build()
                 }
                 val transformer = Transformer.Builder(context)
                     .setVideoMimeType(MimeTypes.VIDEO_H264)
@@ -118,11 +179,13 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
                         }
                     }).build()
                 job.transformer = transformer
-                if (items.size == 1) {
+                if (items.size == 1 && canvas == null) {
                     transformer.start(items.first(), job.file.absolutePath)
                 } else {
                     // Media3 1.8.0: consecutive clipped items, transcoded rather than transmuxed.
-                    val sequence = EditedMediaItemSequence.Builder(items).build()
+                    val sequenceBuilder = EditedMediaItemSequence.Builder(items)
+                    if (canvas != null) sequenceBuilder.experimentalSetForceAudioTrack(true)
+                    val sequence = sequenceBuilder.build()
                     val composition = Composition.Builder(sequence)
                         .setTransmuxAudio(false)
                         .setTransmuxVideo(false)

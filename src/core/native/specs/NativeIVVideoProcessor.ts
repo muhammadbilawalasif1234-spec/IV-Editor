@@ -4,6 +4,8 @@ import {TurboModuleRegistry} from 'react-native';
 export interface Spec extends TurboModule {
   trimToGallery(uri: string, startMs: number, endMs: number): Promise<string>;
   cutToGallery(uri: string, startMs: number, endMs: number, durationMs: number): Promise<string>;
+  inspectVideo(uri: string): Promise<number>;
+  composeToGallery(clipsJson: string, canvas: string): Promise<string>;
   getExportProgress(): Promise<number>;
   cancelExport(): Promise<boolean>;
 }
