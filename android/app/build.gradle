@@ -114,6 +114,8 @@ dependencies {
 
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-audio:8.1.9")
 
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
     } else {

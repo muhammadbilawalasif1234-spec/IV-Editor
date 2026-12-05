@@ -1,3 +1,4 @@
+import {aiUpscaleSize} from './aiUpscale';
 import {validateFilter, type FilterOperation} from './filters';
 import {validateAdjustments, type AdjustmentValues} from './adjustments';
 export type Size = { width: number; height: number };
@@ -7,6 +8,7 @@ export type PhotoOperation =
   | { type: 'crop'; x: number; y: number; width: number; height: number }
   | { type: 'resize'; width: number; height: number }
   | { type: 'adjust'; values: AdjustmentValues }
+  | { type: 'aiUpscale' }
   | FilterOperation;
 export const MAX_PIXELS = 12_000_000;
 export const MAX_SIDE = 8192;
@@ -45,6 +47,7 @@ export function outputSize(size: Size, operations: readonly PhotoOperation[]): S
         break;
       case 'adjust': validateAdjustments(op.values); break;
       case 'filter': validateFilter(op); break;
+      case 'aiUpscale': current = validateSize(aiUpscaleSize(current)); break;
       case 'resize': current = validateSize({width: op.width, height: op.height}); break;
       default: throw new Error('Unsupported operation.');
     }

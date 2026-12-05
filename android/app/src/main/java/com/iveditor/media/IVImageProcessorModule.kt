@@ -214,6 +214,14 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
                     }
                     "adjust" -> adjust(bitmap, adjustmentValues(op))
                     "filter" -> filter(bitmap, op)
+                    "aiUpscale" -> {
+                        checkSize(bitmap.width*3,bitmap.height*3)
+                        try { AiSuperResolution.upscale(context,bitmap) }
+                        catch (e: LinkageError) {
+                            android.util.Log.e("IVAiUpscale","ONNX Runtime initialization failed",e)
+                            throw IllegalStateException("AI native runtime could not be loaded. Check Android logs (IVAiUpscale).",e)
+                        }
+                    }
                     "resize" -> {
                         val w = number(op,"width"); val h = number(op,"height")
                         checkSize(w,h)

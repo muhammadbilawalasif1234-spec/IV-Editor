@@ -5,6 +5,7 @@ import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {useTheme} from '../../app-kit';
 import {MediaDetails} from '../../core/media/MediaDetails';
 import type {RootStackParamList} from '../../app/navigation/types';
+import {AI_MAX_SIDE} from './domain/aiUpscale';
 import {integer} from './domain/photoOperations';
 import {errorMessage, usePhotoEditor} from './hooks/usePhotoEditor';
 import {VisualCropModal} from './components/VisualCropModal';
@@ -65,6 +66,11 @@ export function PhotoEditorScreen({route}: Props) {
         <Text style={[styles.heading,{color:colors.textPrimary}]}>Photo adjustments</Text>
         <Button title="Adjust / Enhance photo" disabled={disabled || !session || failed || history.present.length>=40} onPress={()=>{setOriginal(false);setAdjustOpen(true);}}/>
         <Button title="Photo filters" disabled={disabled || !session || failed || history.present.length>=40} onPress={()=>{setOriginal(false);setFilterOpen(true);}}/>
+        <Text style={[styles.heading,{color:colors.textPrimary}]}>AI super-resolution</Text>
+        <Text style={{color:colors.textSecondary}}>On-device neural network · 3× resolution. Maximum input: 640 pixels per side. Use crop or resize first for larger images.</Text>
+        {preview && Math.max(preview.width,preview.height)<=AI_MAX_SIDE && <Text style={{color:colors.textSecondary}}>Output: {preview.width*3} × {preview.height*3}</Text>}
+        <Button title="AI upscale 3×" disabled={disabled || failed || !preview || Math.max(preview.width,preview.height)>AI_MAX_SIDE || history.present.length>=40} onPress={()=>{setOriginal(false);void editor.apply({type:'aiUpscale'});}}/>
+        <Text style={{color:colors.textSecondary}}>AI processing can take time on slower devices. Undo or show original to compare.</Text>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>Resize (exact dimensions; may stretch)</Text>
         <View style={styles.row}>{field('Resize width',rw,setRW)}{field('Resize height',rh,setRH)}</View>
         <Button title="Apply resize" disabled={disabled} onPress={()=>run(()=>void editor.apply({type:'resize',width:integer(rw,'Width',1),height:integer(rh,'Height',1)}))}/>
