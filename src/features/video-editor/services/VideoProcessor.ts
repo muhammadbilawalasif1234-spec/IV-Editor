@@ -1,3 +1,4 @@
+import {faceBlurPlan,type FaceBlurSettings} from '../domain/faceBlurPlan';
 import {aiVideoPlan} from '../domain/aiVideoPlan';
 import {blurPayload,type BlurSettings} from "../domain/blurPlan";
 import {validateMp3, type Mp3Settings} from '../domain/mp3Plan';
@@ -72,4 +73,10 @@ export async function aiVideoToGallery(uri:string,range:TrimRange,durationMs:num
  const plan=aiVideoPlan(range,durationMs);
  if(!/^(content|file):\/\//.test(uri))throw new Error('Select a local video.');
  return native().aiVideoToGallery(uri,plan.startMs,plan.endMs);
+}
+
+export async function faceBlurToGallery(uri:string,durationMs:number,settings:FaceBlurSettings):Promise<string>{
+ const p=faceBlurPlan(settings,durationMs);
+ if(!/^(content|file):\/\//.test(uri))throw new Error('Select a local video.');
+ return native().faceBlurToGallery(uri,p.startMs,p.endMs,p.strength,p.padding,p.cover,p.coverEmpty);
 }

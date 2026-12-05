@@ -12,6 +12,7 @@ export interface Spec extends TurboModule {
   blurFrame(uri: string, positionMs: number): Promise<string>;
   blurToGallery(uri: string, durationMs: number, settingsJson: string): Promise<string>;
   aiVideoToGallery(uri: string, startMs: number, endMs: number): Promise<string>;
+  faceBlurToGallery(uri: string, startMs: number, endMs: number, strength: number, padding: number, cover: boolean, coverEmpty: boolean): Promise<string>;
   getExportProgress(): Promise<number>;
   cancelExport(): Promise<boolean>;
 }
