@@ -6,6 +6,8 @@ import {useTheme} from '../../app-kit';
 import {MediaDetails} from '../../core/media/MediaDetails';
 import type {RootStackParamList} from '../../app/navigation/types';
 import {pickMedia} from '../media-picker/pickMedia';
+import {ObjectRemovalModal} from './components/ObjectRemovalModal';
+import {supportsObjectRemoval} from './domain/objectRemoval';
 import {BACKGROUND_COLORS} from './domain/backgroundRemoval';
 import {AI_MAX_SIDE} from './domain/aiUpscale';
 import {integer} from './domain/photoOperations';
@@ -22,6 +24,7 @@ export function PhotoEditorScreen({route}: Props) {
   const editor = usePhotoEditor(asset.uri);
   const {preview, session, busy, history, saved} = editor;
   const [original, setOriginal] = useState(false);
+  const [objectOpen,setObjectOpen]=useState(false);
   const [cropOpen, setCropOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -34,7 +37,7 @@ export function PhotoEditorScreen({route}: Props) {
   const shown = original ? session : preview;
   useEffect(() => {
     if (!preview) return;
-    setOriginal(false); setCropOpen(false); setAdjustOpen(false); setFilterOpen(false);
+    setOriginal(false); setCropOpen(false); setAdjustOpen(false); setFilterOpen(false); setObjectOpen(false);
     setRW(String(preview.width)); setRH(String(preview.height));
   }, [preview]);
   useEffect(() => setFailed(false), [shown?.uri]);
@@ -93,6 +96,9 @@ export function PhotoEditorScreen({route}: Props) {
         <Button title="Replace with selected color" disabled={backgroundDisabled} onPress={()=>{setOriginal(false);void editor.apply({type:'aiBackground',mode:'color',color:backgroundColor});}}/>
         <Button title="Choose background photo" disabled={backgroundDisabled} onPress={()=>void chooseBackground()}/>
         <Text style={{color:colors.textSecondary}}>PNG preserves transparency. Background photos are center-cropped to fit the subject image.</Text>
+        <Text style={[styles.heading,{color:colors.textPrimary}]}>AI object removal</Text>
+        <Text style={{color:colors.textSecondary}}>Brush over an unwanted object. Input must be 64–1024 pixels per side; crop or resize larger photos first.</Text>
+        <Button title="AI Magic Eraser" disabled={disabled || failed || !preview || !supportsObjectRemoval(preview) || history.present.length>=40} onPress={()=>{setOriginal(false);setObjectOpen(true);}}/>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>Resize (exact dimensions; may stretch)</Text>
         <View style={styles.row}>{field('Resize width',rw,setRW)}{field('Resize height',rh,setRH)}</View>
         <Button title="Apply resize" disabled={disabled} onPress={()=>run(()=>void editor.apply({type:'resize',width:integer(rw,'Width',1),height:integer(rh,'Height',1)}))}/>
@@ -111,6 +117,8 @@ export function PhotoEditorScreen({route}: Props) {
         <Button title="Save to gallery" disabled={disabled} onPress={()=>run(()=>void editor.save(format,format==='jpeg'?integer(quality,'Quality',1):100))}/>
         {saved && <Text selectable style={{color:colors.success}}>Saved: {saved.fileName} ({saved.width} × {saved.height})\n{saved.uri}</Text>}
       </ScrollView>
+      {objectOpen && preview && <ObjectRemovalModal key={preview.uri} image={preview}
+        onCancel={()=>setObjectOpen(false)} onApply={operation=>{setObjectOpen(false);void editor.apply(operation);}}/>}
       {adjustOpen && preview && session && <PhotoAdjustmentsModal key={preview.uri} image={preview} sessionId={session.sessionId}
         onCancel={()=>setAdjustOpen(false)} onApply={operation=>{setAdjustOpen(false);void editor.apply(operation);}}/>}
       {filterOpen && preview && session && <PhotoFiltersModal key={preview.uri} image={preview} sessionId={session.sessionId}

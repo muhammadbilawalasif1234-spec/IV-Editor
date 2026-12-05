@@ -246,6 +246,14 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
                     }
                     "adjust" -> adjust(bitmap, adjustmentValues(op))
                     "filter" -> filter(bitmap, op)
+                    "aiObjectRemoval" -> {
+                        require(number(op,"width")==bitmap.width && number(op,"height")==bitmap.height) { "Object selection no longer matches image dimensions." }
+                        try { AiObjectRemoval.apply(context,bitmap,number(op,"cols"),number(op,"rows"),op.getString("mask")) }
+                        catch(e:LinkageError) {
+                            android.util.Log.e("IVAiObjectRemoval","ONNX initialization failed",e)
+                            throw IllegalStateException("AI runtime could not load. Check Android logs (IVAiObjectRemoval).",e)
+                        }
+                    }
                     "aiBackground" -> aiBackground(s,bitmap,op)
                     "aiUpscale" -> {
                         checkSize(bitmap.width*3,bitmap.height*3)

@@ -1,3 +1,4 @@
+import {validateObjectRemoval, type ObjectRemovalOperation} from './objectRemoval';
 import {validateBackground, type BackgroundOperation} from './backgroundRemoval';
 import {aiUpscaleSize} from './aiUpscale';
 import {validateFilter, type FilterOperation} from './filters';
@@ -10,6 +11,7 @@ export type PhotoOperation =
   | { type: 'resize'; width: number; height: number }
   | { type: 'adjust'; values: AdjustmentValues }
   | { type: 'aiUpscale' }
+  | ObjectRemovalOperation
   | BackgroundOperation
   | FilterOperation;
 export const MAX_PIXELS = 12_000_000;
@@ -49,6 +51,7 @@ export function outputSize(size: Size, operations: readonly PhotoOperation[]): S
         break;
       case 'adjust': validateAdjustments(op.values); break;
       case 'filter': validateFilter(op); break;
+      case 'aiObjectRemoval': validateObjectRemoval(op,current); break;
       case 'aiBackground': validateBackground(op); break;
       case 'aiUpscale': current = validateSize(aiUpscaleSize(current)); break;
       case 'resize': current = validateSize({width: op.width, height: op.height}); break;
