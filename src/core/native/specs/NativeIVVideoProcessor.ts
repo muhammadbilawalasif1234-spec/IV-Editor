@@ -9,6 +9,8 @@ export interface Spec extends TurboModule {
   pickAudio(): Promise<string>;
   audioToGallery(uri: string, durationMs: number, settingsJson: string): Promise<string>;
   mp3ToMusic(uri: string, startMs: number, endMs: number, bitrate: number, channels: number): Promise<string>;
+  blurFrame(uri: string, positionMs: number): Promise<string>;
+  blurToGallery(uri: string, durationMs: number, settingsJson: string): Promise<string>;
   getExportProgress(): Promise<number>;
   cancelExport(): Promise<boolean>;
 }

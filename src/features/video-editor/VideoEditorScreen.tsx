@@ -8,6 +8,8 @@ import {useTheme} from '../../app-kit';
 import {MediaDetails} from '../../core/media/MediaDetails';
 import type {RootStackParamList} from '../../app/navigation/types';
 import {TrimTimeline} from './components/TrimTimeline';
+import {VideoBlurPanel} from './components/VideoBlurPanel';
+import type {BlurSettings} from './domain/blurPlan';
 import {Mp3Panel} from './components/Mp3Panel';
 import type {Mp3Settings} from './domain/mp3Plan';
 import {VideoAudioPanel} from './components/VideoAudioPanel';
@@ -17,10 +19,10 @@ import {makeClip,type VideoClip,type OutputCanvas} from './domain/clipCompositio
 import {SplitTimeline} from './components/SplitTimeline';
 import {formatTime,fullRange,type TrimRange} from './domain/trimRange';
 import {clampSplit,defaultCut,retainedRanges,splitRanges,totalRangeDuration} from './domain/cutSplit';
-import {audioToGallery,cancelExport,composeToGallery,cutToGallery,ensureVideoSavePermission,getExportProgress,mp3ToMusic,trimToGallery} from './services/VideoProcessor';
+import {blurToGallery,audioToGallery,cancelExport,composeToGallery,cutToGallery,ensureVideoSavePermission,getExportProgress,mp3ToMusic,trimToGallery} from './services/VideoProcessor';
 
 type Props=NativeStackScreenProps<RootStackParamList,'VideoEditor'>;
-type Mode='trim'|'cut'|'split'|'merge'|'replace'|'audio'|'mp3';
+type Mode='trim'|'cut'|'split'|'merge'|'replace'|'audio'|'mp3'|'blur';
 type Saved={uri:string;label:string;kind:'video'|'audio'};
 type Preview={range:TrimRange;label:string;uri?:string};
 export function VideoEditorScreen({route}:Props){
@@ -73,6 +75,7 @@ export function VideoEditorScreen({route}:Props){
   };
   const exportAudio=(settings:AudioSettings,label:string)=>{if(duration)void runExport(label,()=>audioToGallery(asset.uri,duration,settings));};
   const exportMp3=(settings:Mp3Settings)=>{if(duration)void runExport(`MP3 ${settings.bitrate} kbps`,()=>mp3ToMusic(asset.uri,duration,settings),'audio');};
+  const exportBlur=(settings:BlurSettings)=>{if(duration)void runExport('Blurred MP4',()=>blurToGallery(asset.uri,duration,settings));};
   const originalClip=useMemo(()=>duration?makeClip('original',asset.uri,asset.fileName||'Original video',duration):null,[duration,asset.uri,asset.fileName]);
   const cancel=async()=>{try{if(!await cancelExport())Alert.alert('Cannot cancel now','Export has not started or the completed file is being saved.');}catch(e){setError(e instanceof Error?e.message:String(e));}};
   const ready=!!duration&&!busy&&!playbackError;
@@ -83,13 +86,13 @@ export function VideoEditorScreen({route}:Props){
     <ScrollView contentContainerStyle={{padding:spacing.lg,gap:12}}>
       <Text style={{color:colors.textPrimary,fontWeight:'600'}}>{viewOutput?`Export: ${viewOutput.label}`:preview?preview.label:'Original video'}</Text>
       {viewOutput?.kind==='audio'&&!busy&&<Text style={{color:colors.textSecondary}}>MP3 playback — use the player controls below.</Text>}
-      {busy?<View style={[styles.preview,styles.processing]}><ActivityIndicator color="#fff"/><Text style={{color:'#fff'}}>Playback released during export</Text></View>:<Video key={key} source={source} style={styles.preview} controls resizeMode="contain" paused={!focused} playInBackground={false} playWhenInactive={false} onLoad={data=>{
+      {busy?<View style={[styles.preview,styles.processing]}><ActivityIndicator color="#fff"/><Text style={{color:'#fff'}}>Playback released during export</Text></View>:<Video key={key} source={source} style={styles.preview} controls resizeMode="contain" paused={!focused||importBusy} playInBackground={false} playWhenInactive={false} onLoad={data=>{
         if(!preview&&!viewOutput){try{const ms=Math.round(data.duration*1000);fullRange(ms);if(knownDuration.current!==ms){knownDuration.current=ms;setDuration(ms);setTrimRange(fullRange(ms));setCutRange(ms>=2?defaultCut(ms):null);setSplitAt(ms>=2?clampSplit(ms/2,ms):0);}}catch(e){setError(e instanceof Error?e.message:String(e));knownDuration.current=null;setDuration(null);setTrimRange(null);setCutRange(null);}}
         setPlaybackError(false);
       }} onError={()=>{setPlaybackError(true);setError('Unable to play this source or selected range. Try Original or a supported local MP4.');}}/>}
       <MediaDetails asset={{...asset,durationMs:duration??asset.durationMs}}/>
       <View style={styles.row}>{action('Original',original,busy||importBusy)}</View>
-      <View style={styles.row}>{(['trim','cut','split','merge','replace','audio','mp3'] as const).map(m=>action(m==='trim'?'Trim':m==='cut'?'Cut / remove':m==='split'?'Split':m==='merge'?'Merge':m==='replace'?'Replace':m==='audio'?'Audio':'MP3',()=>selectMode(m),busy||importBusy||!duration||((m==='cut'||m==='split')&&duration<2),mode===m))}</View>
+      <View style={styles.row}>{(['trim','cut','split','merge','replace','audio','mp3','blur'] as const).map(m=>action(m==='trim'?'Trim':m==='cut'?'Cut / remove':m==='split'?'Split':m==='merge'?'Merge':m==='replace'?'Replace':m==='audio'?'Audio':m==='mp3'?'MP3':'Blur',()=>selectMode(m),busy||importBusy||!duration||((m==='cut'||m==='split')&&duration<2),mode===m))}</View>
       {duration&&mode==='trim'&&trimRange?<>
         <TrimTimeline durationMs={duration} range={trimRange} disabled={busy} onChange={changeRange}/>
         <Text style={{color:colors.textPrimary}}>Keep: {formatTime(trimRange.endMs-trimRange.startMs)}</Text>
@@ -115,6 +118,7 @@ export function VideoEditorScreen({route}:Props){
       </View>}
       {duration&&<View style={{display:mode==='audio'?'flex':'none'}}><VideoAudioPanel key={duration} durationMs={duration} disabled={busy} onImportBusy={setImportBusy} onOriginal={original} onPreview={c=>showRange(c.range,c.label,c.uri)} onExport={exportAudio}/></View>}
       {duration&&mode==='mp3'&&<Mp3Panel key={duration} durationMs={duration} disabled={busy||importBusy} onOriginal={original} onPreview={range=>showRange(range,'MP3 selection preview')} onExport={exportMp3}/>}
+      {duration&&mode==='blur'&&<VideoBlurPanel key={duration} uri={asset.uri} durationMs={duration} disabled={busy} onRegionBusy={setImportBusy} onOriginal={original} onPreview={range=>showRange(range,'Original blur range preview')} onExport={exportBlur}/>}
       {duration?(mode==='trim'||mode==='cut'||mode==='split')?action('Reset selection',reset,busy):null:<Text style={{color:colors.textSecondary}}>Loading video duration…</Text>}
       {busy&&<View style={{gap:8}}><ActivityIndicator color={colors.primary}/><Text style={{color:colors.textPrimary}}>{progress===-2?'Saving completed file…':progress<0?'Preparing / processing media…':`Exporting: ${Math.round(progress)}%`}</Text>{progress>=0&&<View style={styles.progressTrack}><View style={{height:6,width:`${Math.max(0,Math.min(100,progress))}%`,backgroundColor:colors.primary}}/></View>}{action('Cancel export',()=>{void cancel();},progress===-2)}</View>}
       {!busy&&!importBusy&&saved.length>0&&<><Text style={{color:colors.textPrimary,fontWeight:'600'}}>Latest exports</Text>{saved.map(item=><View key={item.uri} style={{gap:4}}>{action(`Play ${item.label}`,()=>{setViewOutput(item);setPreview(null);setPlaybackError(false);setError(null);})}<Text selectable style={{color:colors.textSecondary}}>{item.uri}</Text></View>)}</>}

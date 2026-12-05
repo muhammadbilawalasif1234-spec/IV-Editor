@@ -1,3 +1,4 @@
+import {blurPayload,type BlurSettings} from "../domain/blurPlan";
 import {validateMp3, type Mp3Settings} from '../domain/mp3Plan';
 import {makeAudioClip,audioPayload,type AudioClip,type AudioSettings} from '../domain/audioPlan';
 import {PermissionsAndroid, Platform} from 'react-native';
@@ -55,4 +56,13 @@ export async function mp3ToMusic(uri: string, durationMs: number, settings: Mp3S
   validateMp3(settings, durationMs);
   if (!/^(content|file):\/\//.test(uri)) throw new Error('Select a local video.');
   return native().mp3ToMusic(uri, settings.range.startMs, settings.range.endMs, settings.bitrate, settings.channels);
+}
+
+export async function blurFrame(uri:string,positionMs:number):Promise<{uri:string;width:number;height:number}> {
+  const raw=JSON.parse(await native().blurFrame(uri,positionMs));
+  if(typeof raw.uri!=='string'||!raw.uri.startsWith('data:image/jpeg;base64,')||!Number.isSafeInteger(raw.width)||!Number.isSafeInteger(raw.height)||raw.width<1||raw.height<1)throw new Error('Invalid video frame.');
+  return raw;
+}
+export async function blurToGallery(uri:string,durationMs:number,settings:BlurSettings):Promise<string> {
+  return native().blurToGallery(uri,durationMs,blurPayload(settings,durationMs));
 }

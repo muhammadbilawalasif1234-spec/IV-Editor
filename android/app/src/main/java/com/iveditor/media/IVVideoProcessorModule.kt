@@ -1,6 +1,9 @@
 package com.iveditor.media
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
 import android.os.Process
@@ -203,7 +206,7 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
         exportClips(ranges.map { (start, end) -> Clip(uri, start, end) }, null, promise)
     }
 
-    private fun exportClips(clips: List<Clip>, canvas: Pair<Int, Int>?, promise: Promise, audio: AudioPlan? = null) {
+    private fun exportClips(clips: List<Clip>, canvas: Pair<Int, Int>?, promise: Promise, audio: AudioPlan? = null, blur: BlurPlan? = null) {
         main.post {
             if (active != null) {
                 promise.reject("E_BUSY", "Another video export is active.")
@@ -231,7 +234,9 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
                         .setStartPositionMs(clip.start.toLong())
                         .setEndPositionMs(clip.end.toLong())
                         .build()
-                    val item = MediaItem.Builder().setUri(Uri.parse(clip.uri)).setClippingConfiguration(clipping).build()
+                    val itemBuilder = MediaItem.Builder().setUri(Uri.parse(clip.uri))
+                    if (blur == null) itemBuilder.setClippingConfiguration(clipping)
+                    val item = itemBuilder.build()
                     val builder = EditedMediaItem.Builder(item)
                     if (canvas != null) {
                         // Each clip gets fresh processors: fit without cropping and normalize mono/stereo PCM.
@@ -248,6 +253,7 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
                         builder.setRemoveAudio(audio.originalGain == 0f)
                         if (audio.originalGain > 0f) builder.setEffects(Effects(gainProcessors(audio.originalGain), emptyList()))
                     }
+                    if (blur != null) builder.setEffects(Effects(emptyList(), listOf(TimedRegionBlur(blur, true), TimedRegionBlur(blur, false))))
                     builder.build()
                 }
                 val transformer = Transformer.Builder(context)
@@ -305,6 +311,59 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
                 }
             } catch (e: Exception) { fail(job, "E_EXPORT", e) }
         }
+    }
+
+    override fun blurToGallery(uri: String, durationMs: Double, settingsJson: String, promise: Promise) {
+        try {
+            require(validTime(durationMs) && durationMs > 0 && settingsJson.length <= 4096) { "Invalid blur settings." }
+            val settings = JSONObject(settingsJson)
+            val start = settings.getDouble("startMs")
+            val end = settings.getDouble("endMs")
+            val strength = settings.getDouble("strength")
+            require(validTime(start) && validTime(end) && end > start && end <= durationMs && strength in 1.0..100.0 && strength == strength.toInt().toDouble()) { "Invalid blur range or strength." }
+            val region = settings.getJSONObject("region")
+            val plan = BlurPlan(start.toLong()*1000, end.toLong()*1000,
+                region.getDouble("left").toFloat(), region.getDouble("top").toFloat(),
+                region.getDouble("right").toFloat(), region.getDouble("bottom").toFloat(), strength.toInt())
+            exportClips(listOf(Clip(uri, 0.0, durationMs)), null, promise, blur = plan)
+        } catch (e: Exception) { promise.reject("E_BLUR", e.message ?: "Invalid blur settings.", e) }
+    }
+
+    override fun blurFrame(uri: String, positionMs: Double, promise: Promise) {
+        Thread({
+            val retriever = MediaMetadataRetriever()
+            var original: Bitmap? = null
+            var scaled: Bitmap? = null
+            try {
+                val source = Uri.parse(uri)
+                require(source.scheme in listOf("file", "content") && validTime(positionMs)) { "Invalid local video or position." }
+                retriever.setDataSource(context, source)
+                val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: throw IOException("Unknown video duration.")
+                require(positionMs < duration) { "Frame position outside video." }
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                require(width > 0 && height > 0 && width.toLong()*height <= 33_554_432) { "Unsupported video frame size." }
+                val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                val uprightW = if (rotation == 90 || rotation == 270) height else width
+                val uprightH = if (rotation == 90 || rotation == 270) width else height
+                val scale = minOf(1.0, 720.0 / maxOf(uprightW, uprightH))
+                val targetW = maxOf(1, (uprightW * scale).toInt())
+                val targetH = maxOf(1, (uprightH * scale).toInt())
+                original = if (Build.VERSION.SDK_INT >= 27) retriever.getScaledFrameAtTime(positionMs.toLong()*1000, MediaMetadataRetriever.OPTION_CLOSEST, targetW, targetH)
+                    else {
+                        require(width.toLong()*height <= 8_847_360) { "This Android version cannot safely preview such a large frame." }
+                        retriever.getFrameAtTime(positionMs.toLong()*1000, MediaMetadataRetriever.OPTION_CLOSEST)
+                    }
+                val frame = original ?: throw IOException("Cannot decode preview frame.")
+                val ratio = minOf(1.0, 720.0 / maxOf(frame.width, frame.height))
+                val preview = Bitmap.createScaledBitmap(frame, maxOf(1,(frame.width*ratio).toInt()), maxOf(1,(frame.height*ratio).toInt()), true)
+                scaled = preview
+                val output = ByteArrayOutputStream()
+                require(preview.compress(Bitmap.CompressFormat.JPEG, 82, output)) { "Cannot encode preview frame." }
+                promise.resolve(JSONObject().put("uri", "data:image/jpeg;base64,"+Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)).put("width",preview.width).put("height",preview.height).toString())
+            } catch (e: Exception) { promise.reject("E_BLUR_FRAME", e.message ?: "Cannot read video frame.", e) }
+            finally { if (scaled !== original) scaled?.recycle(); original?.recycle(); try { retriever.release() } catch (_: Exception) {} }
+        }, "IVBlurFrame").start()
     }
 
     override fun mp3ToMusic(uri: String, startMs: Double, endMs: Double, bitrate: Double, channels: Double, promise: Promise) {
