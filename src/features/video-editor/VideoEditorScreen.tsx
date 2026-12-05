@@ -8,15 +8,17 @@ import {useTheme} from '../../app-kit';
 import {MediaDetails} from '../../core/media/MediaDetails';
 import type {RootStackParamList} from '../../app/navigation/types';
 import {TrimTimeline} from './components/TrimTimeline';
+import {VideoAudioPanel} from './components/VideoAudioPanel';
+import type {AudioSettings} from './domain/audioPlan';
 import {ClipCompositionPanel} from './components/ClipCompositionPanel';
 import {makeClip,type VideoClip,type OutputCanvas} from './domain/clipComposition';
 import {SplitTimeline} from './components/SplitTimeline';
 import {formatTime,fullRange,type TrimRange} from './domain/trimRange';
 import {clampSplit,defaultCut,retainedRanges,splitRanges,totalRangeDuration} from './domain/cutSplit';
-import {cancelExport,composeToGallery,cutToGallery,ensureVideoSavePermission,getExportProgress,trimToGallery} from './services/VideoProcessor';
+import {audioToGallery,cancelExport,composeToGallery,cutToGallery,ensureVideoSavePermission,getExportProgress,trimToGallery} from './services/VideoProcessor';
 
 type Props=NativeStackScreenProps<RootStackParamList,'VideoEditor'>;
-type Mode='trim'|'cut'|'split'|'merge'|'replace';
+type Mode='trim'|'cut'|'split'|'merge'|'replace'|'audio';
 type Saved={uri:string;label:string};
 type Preview={range:TrimRange;label:string;uri?:string};
 export function VideoEditorScreen({route}:Props){
@@ -67,6 +69,7 @@ export function VideoEditorScreen({route}:Props){
   const exportComposition=(clips:readonly VideoClip[],canvas:OutputCanvas,label:string)=>{
     void runExport(label,()=>composeToGallery(clips,canvas));
   };
+  const exportAudio=(settings:AudioSettings,label:string)=>{if(duration)void runExport(label,()=>audioToGallery(asset.uri,duration,settings));};
   const originalClip=useMemo(()=>duration?makeClip('original',asset.uri,asset.fileName||'Original video',duration):null,[duration,asset.uri,asset.fileName]);
   const cancel=async()=>{try{if(!await cancelExport())Alert.alert('Cannot cancel now','Export has not started or the completed file is being saved.');}catch(e){setError(e instanceof Error?e.message:String(e));}};
   const ready=!!duration&&!busy&&!playbackError;
@@ -82,7 +85,7 @@ export function VideoEditorScreen({route}:Props){
       }} onError={()=>{setPlaybackError(true);setError('Unable to play this source or selected range. Try Original or a supported local MP4.');}}/>}
       <MediaDetails asset={{...asset,durationMs:duration??asset.durationMs}}/>
       <View style={styles.row}>{action('Original',original,busy||importBusy)}</View>
-      <View style={styles.row}>{(['trim','cut','split','merge','replace'] as const).map(m=>action(m==='trim'?'Trim':m==='cut'?'Cut / remove':m==='split'?'Split':m==='merge'?'Merge':'Replace',()=>selectMode(m),busy||importBusy||!duration||((m==='cut'||m==='split')&&duration<2),mode===m))}</View>
+      <View style={styles.row}>{(['trim','cut','split','merge','replace','audio'] as const).map(m=>action(m==='trim'?'Trim':m==='cut'?'Cut / remove':m==='split'?'Split':m==='merge'?'Merge':m==='replace'?'Replace':'Audio',()=>selectMode(m),busy||importBusy||!duration||((m==='cut'||m==='split')&&duration<2),mode===m))}</View>
       {duration&&mode==='trim'&&trimRange?<>
         <TrimTimeline durationMs={duration} range={trimRange} disabled={busy} onChange={changeRange}/>
         <Text style={{color:colors.textPrimary}}>Keep: {formatTime(trimRange.endMs-trimRange.startMs)}</Text>
@@ -106,6 +109,7 @@ export function VideoEditorScreen({route}:Props){
       {originalClip&&<View style={{display:mode==='merge'||mode==='replace'?'flex':'none'}}>
         <ClipCompositionPanel key={originalClip.durationMs} mode={mode==='replace'?'replace':'merge'} original={originalClip} disabled={busy} onPreview={c=>showRange(c.range,c.label,c.uri)} onExport={exportComposition} onImportBusy={setImportBusy}/>
       </View>}
+      {duration&&<View style={{display:mode==='audio'?'flex':'none'}}><VideoAudioPanel key={duration} durationMs={duration} disabled={busy} onImportBusy={setImportBusy} onOriginal={original} onPreview={c=>showRange(c.range,c.label,c.uri)} onExport={exportAudio}/></View>}
       {duration?(mode==='trim'||mode==='cut'||mode==='split')?action('Reset selection',reset,busy):null:<Text style={{color:colors.textSecondary}}>Loading video duration…</Text>}
       {busy&&<View style={{gap:8}}><ActivityIndicator color={colors.primary}/><Text style={{color:colors.textPrimary}}>{progress===-2?'Saving completed MP4…':progress<0?'Preparing / processing video…':`Exporting: ${Math.round(progress)}%`}</Text>{progress>=0&&<View style={styles.progressTrack}><View style={{height:6,width:`${Math.max(0,Math.min(100,progress))}%`,backgroundColor:colors.primary}}/></View>}{action('Cancel export',()=>{void cancel();},progress===-2)}</View>}
       {!busy&&!importBusy&&saved.length>0&&<><Text style={{color:colors.textPrimary,fontWeight:'600'}}>Latest exports</Text>{saved.map(item=><View key={item.uri} style={{gap:4}}>{action(`Play ${item.label}`,()=>{setViewOutput(item);setPreview(null);setPlaybackError(false);setError(null);})}<Text selectable style={{color:colors.textSecondary}}>{item.uri}</Text></View>)}</>}

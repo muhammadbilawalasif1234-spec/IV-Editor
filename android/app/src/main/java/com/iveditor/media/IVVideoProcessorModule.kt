@@ -1,5 +1,11 @@
 package com.iveditor.media
 
+import android.app.Activity
+import android.content.Intent
+import android.provider.OpenableColumns
+import com.facebook.react.bridge.BaseActivityEventListener
+import androidx.media3.common.audio.AudioProcessor
+import org.json.JSONObject
 import android.Manifest
 import android.content.ContentValues
 import android.content.pm.PackageManager
@@ -46,6 +52,86 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
         var publishing = false
     }
     private var active: Job? = null
+    private val audioRequest = 41726
+    private var audioPicker: Promise? = null
+    private val audioListener = object : BaseActivityEventListener() {
+        override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+            if (requestCode != audioRequest) return
+            val promise = audioPicker ?: return
+            audioPicker = null
+            if (resultCode != Activity.RESULT_OK) { promise.resolve(""); return }
+            val uri = data?.data
+            if (uri == null) { promise.reject("E_AUDIO_PICK", "No audio document returned."); return }
+            Thread({
+                val retriever = MediaMetadataRetriever()
+                try {
+                    require(uri.scheme == "content") { "Select an audio document." }
+                    retriever.setDataSource(context, uri)
+                    require(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes") { "The selected file has no audio track." }
+                    val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull()
+                        ?: throw IOException("Cannot determine audio duration.")
+                    require(validTime(duration) && duration > 0) { "Unsupported audio duration." }
+                    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    } ?: "Selected audio"
+                    promise.resolve(JSONObject().put("uri", uri.toString()).put("label", name).put("durationMs", duration.toLong()).toString())
+                } catch (e: Exception) { promise.reject("E_AUDIO_METADATA", e.message ?: "Cannot read audio.", e) }
+                finally { try { retriever.release() } catch (_: Exception) {} }
+            }, "IVAudioMetadata").start()
+        }
+    }
+    init { context.addActivityEventListener(audioListener) }
+
+    override fun pickAudio(promise: Promise) {
+        main.post {
+            if (active != null || audioPicker != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
+            val activity = context.currentActivity
+            if (activity == null) { promise.reject("E_ACTIVITY", "Open the editor before selecting audio."); return@post }
+            audioPicker = promise
+            try {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                activity.startActivityForResult(intent, audioRequest)
+            } catch (e: Exception) { audioPicker = null; promise.reject("E_AUDIO_PICK", e.message ?: "Cannot open audio picker.", e) }
+        }
+    }
+
+    private data class AudioPlan(val originalGain: Float, val musicGain: Float, val music: Clip?, val loop: Boolean)
+
+    override fun audioToGallery(uri: String, durationMs: Double, settingsJson: String, promise: Promise) {
+        try {
+            require(validTime(durationMs) && durationMs > 0) { "Invalid video duration." }
+            require(settingsJson.length <= 65536) { "Audio settings are too large." }
+            val settings = JSONObject(settingsJson)
+            val original = settings.getDouble("originalGain")
+            val music = settings.getDouble("musicGain")
+            require(original.isFinite() && music.isFinite() && original in 0.0..1.0 && music in 0.0..1.0 && original + music <= 1.000001) { "Invalid audio gains." }
+            val loop = settings.getBoolean("loop")
+            val track = if (music > 0) {
+                val item = settings.getJSONObject("music")
+                val source = item.getString("uri")
+                val start = item.getDouble("startMs")
+                val end = item.getDouble("endMs")
+                require(Uri.parse(source).scheme in listOf("content", "file") && validTime(start) && validTime(end) && end > start) { "Invalid audio range." }
+                Clip(source, start, minOf(end, start + durationMs))
+            } else null
+            exportClips(listOf(Clip(uri, 0.0, durationMs)), null, promise,
+                AudioPlan(original.toFloat(), music.toFloat(), track, loop))
+        } catch (e: Exception) { promise.reject("E_AUDIO_SETTINGS", e.message ?: "Invalid audio settings.", e) }
+    }
+
+    private fun gainProcessors(gain: Float): List<AudioProcessor> {
+        val mixer = ChannelMixingAudioProcessor().apply {
+            putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1, 2).scaleBy(gain))
+            putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2, 2).scaleBy(gain))
+        }
+        val resampler = SonicAudioProcessor().apply { setOutputSampleRateHz(48000) }
+        return listOf(mixer, resampler)
+    }
+
 
     override fun trimToGallery(uri: String, startMs: Double, endMs: Double, promise: Promise) {
         exportRanges(uri, listOf(startMs to endMs), promise)
@@ -109,7 +195,7 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
         exportClips(ranges.map { (start, end) -> Clip(uri, start, end) }, null, promise)
     }
 
-    private fun exportClips(clips: List<Clip>, canvas: Pair<Int, Int>?, promise: Promise) {
+    private fun exportClips(clips: List<Clip>, canvas: Pair<Int, Int>?, promise: Promise, audio: AudioPlan? = null) {
         main.post {
             if (active != null) {
                 promise.reject("E_BUSY", "Another video export is active.")
@@ -150,6 +236,10 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
                             Presentation.createForWidthAndHeight(canvas.first, canvas.second, Presentation.LAYOUT_SCALE_TO_FIT)
                         )))
                     }
+                    if (audio != null) {
+                        builder.setRemoveAudio(audio.originalGain == 0f)
+                        if (audio.originalGain > 0f) builder.setEffects(Effects(gainProcessors(audio.originalGain), emptyList()))
+                    }
                     builder.build()
                 }
                 val transformer = Transformer.Builder(context)
@@ -179,7 +269,20 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
                         }
                     }).build()
                 job.transformer = transformer
-                if (items.size == 1 && canvas == null) {
+                if (audio?.music != null) {
+                    val track = audio.music
+                    val clipping = MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(track.start.toLong()).setEndPositionMs(track.end.toLong()).build()
+                    val musicItem = EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.parse(track.uri)).setClippingConfiguration(clipping).build())
+                        .setRemoveVideo(true)
+                        .setEffects(Effects(gainProcessors(audio.musicGain), emptyList()))
+                        .build()
+                    val videoSequence = EditedMediaItemSequence.Builder(items).build()
+                    val musicSequence = EditedMediaItemSequence.Builder(musicItem).setIsLooping(audio.loop).build()
+                    val composition = Composition.Builder(videoSequence, musicSequence)
+                        .setTransmuxAudio(false).setTransmuxVideo(false).build()
+                    transformer.start(composition, job.file.absolutePath)
+                } else if (items.size == 1 && canvas == null) {
                     transformer.start(items.first(), job.file.absolutePath)
                 } else {
                     // Media3 1.8.0: consecutive clipped items, transcoded rather than transmuxed.
@@ -231,7 +334,10 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
     }
 
     override fun invalidate() {
+        context.removeActivityEventListener(audioListener)
         main.post {
+            audioPicker?.reject("E_CANCELLED", "React Native instance closed.")
+            audioPicker = null
             val job = active
             if (job != null && !job.publishing) {
                 try { job.transformer?.cancel() } catch (_: Exception) { }

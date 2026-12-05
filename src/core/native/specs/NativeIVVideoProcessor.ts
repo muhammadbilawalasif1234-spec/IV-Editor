@@ -6,6 +6,8 @@ export interface Spec extends TurboModule {
   cutToGallery(uri: string, startMs: number, endMs: number, durationMs: number): Promise<string>;
   inspectVideo(uri: string): Promise<number>;
   composeToGallery(clipsJson: string, canvas: string): Promise<string>;
+  pickAudio(): Promise<string>;
+  audioToGallery(uri: string, durationMs: number, settingsJson: string): Promise<string>;
   getExportProgress(): Promise<number>;
   cancelExport(): Promise<boolean>;
 }

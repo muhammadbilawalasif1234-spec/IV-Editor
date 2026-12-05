@@ -1,3 +1,4 @@
+import {makeAudioClip,audioPayload,type AudioClip,type AudioSettings} from '../domain/audioPlan';
 import {PermissionsAndroid, Platform} from 'react-native';
 import NativeVideoProcessor from '../../../core/native/specs/NativeIVVideoProcessor';
 import {compositionPayload, type VideoClip, type OutputCanvas} from '../domain/clipComposition';
@@ -38,4 +39,13 @@ export async function inspectVideo(uri:string):Promise<number> {
 }
 export async function composeToGallery(clips:readonly VideoClip[],canvas:OutputCanvas):Promise<string> {
   return native().composeToGallery(compositionPayload(clips),canvas);
+}
+
+export async function pickAudio():Promise<AudioClip|null> {
+  const result=await native().pickAudio();if(!result)return null;
+  const item=JSON.parse(result) as {uri:string;label:string;durationMs:number};
+  return makeAudioClip(item.uri,item.label,item.durationMs);
+}
+export async function audioToGallery(uri:string,durationMs:number,settings:AudioSettings):Promise<string> {
+  return native().audioToGallery(uri,durationMs,audioPayload(settings,durationMs));
 }
