@@ -1,9 +1,11 @@
+import {validateAdjustments, type AdjustmentValues} from './adjustments';
 export type Size = { width: number; height: number };
 export type PhotoOperation =
   | { type: 'rotate'; degrees: 90 | -90 }
   | { type: 'flip'; axis: 'horizontal' | 'vertical' }
   | { type: 'crop'; x: number; y: number; width: number; height: number }
-  | { type: 'resize'; width: number; height: number };
+  | { type: 'resize'; width: number; height: number }
+  | { type: 'adjust'; values: AdjustmentValues };
 export const MAX_PIXELS = 12_000_000;
 export const MAX_SIDE = 8192;
 export const MAX_OPERATIONS = 40;
@@ -39,6 +41,7 @@ export function outputSize(size: Size, operations: readonly PhotoOperation[]): S
         if (![op.x, op.y, op.width, op.height].every(Number.isSafeInteger) || op.x < 0 || op.y < 0 || op.width < 1 || op.height < 1 || op.x + op.width > current.width || op.y + op.height > current.height) throw new Error('Crop rectangle must be inside the current image.');
         current = {width: op.width, height: op.height};
         break;
+      case 'adjust': validateAdjustments(op.values); break;
       case 'resize': current = validateSize({width: op.width, height: op.height}); break;
       default: throw new Error('Unsupported operation.');
     }

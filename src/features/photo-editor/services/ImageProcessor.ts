@@ -1,5 +1,6 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import NativeProcessor from '../../../core/native/specs/NativeIVImageProcessor';
+import {validateAdjustments, type AdjustmentValues} from '../domain/adjustments';
 import type { PhotoOperation, Size } from '../domain/photoOperations';
 export type ImageResult = Size & { uri: string; fileName: string; mimeType: string; fileSizeBytes: number };
 export type ImageSession = ImageResult & { sessionId: string };
@@ -26,4 +27,10 @@ export async function exportImage(id: string, ops: readonly PhotoOperation[], fo
 }
 export async function closeSession(id: string): Promise<void> {
   await processor().closeSession(id);
+}
+
+/** Temporary low-resolution preview, separate from committed history and gallery exports. */
+export async function renderAdjustmentDraft(id: string, values: AdjustmentValues): Promise<ImageResult> {
+  validateAdjustments(values);
+  return JSON.parse(await processor().renderPreview(id, JSON.stringify({draft: {type:'adjust', values}}))) as ImageResult;
 }

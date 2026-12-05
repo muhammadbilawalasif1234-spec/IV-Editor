@@ -8,6 +8,7 @@ import type {RootStackParamList} from '../../app/navigation/types';
 import {integer} from './domain/photoOperations';
 import {errorMessage, usePhotoEditor} from './hooks/usePhotoEditor';
 import {VisualCropModal} from './components/VisualCropModal';
+import {PhotoAdjustmentsModal} from './components/PhotoAdjustmentsModal';
 import type {ImageFormat} from './services/ImageProcessor';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PhotoEditor'>;
@@ -18,6 +19,7 @@ export function PhotoEditorScreen({route}: Props) {
   const {preview, session, busy, history, saved} = editor;
   const [original, setOriginal] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
+  const [adjustOpen, setAdjustOpen] = useState(false);
   const [rw, setRW] = useState(''); const [rh, setRH] = useState('');
   const [quality, setQuality] = useState('90');
   const [format, setFormat] = useState<ImageFormat>('jpeg');
@@ -25,7 +27,7 @@ export function PhotoEditorScreen({route}: Props) {
   const shown = original ? session : preview;
   useEffect(() => {
     if (!preview) return;
-    setOriginal(false); setCropOpen(false);
+    setOriginal(false); setCropOpen(false); setAdjustOpen(false);
     setRW(String(preview.width)); setRH(String(preview.height));
   }, [preview]);
   useEffect(() => setFailed(false), [shown?.uri]);
@@ -58,6 +60,8 @@ export function PhotoEditorScreen({route}: Props) {
         </View>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>Crop image</Text>
         <Button title="Crop image" disabled={disabled || failed} onPress={()=>{setOriginal(false); setCropOpen(true);}}/>
+        <Text style={[styles.heading,{color:colors.textPrimary}]}>Photo adjustments</Text>
+        <Button title="Adjust / Enhance photo" disabled={disabled || !session || failed || history.present.length>=40} onPress={()=>{setOriginal(false);setAdjustOpen(true);}}/>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>Resize (exact dimensions; may stretch)</Text>
         <View style={styles.row}>{field('Resize width',rw,setRW)}{field('Resize height',rh,setRH)}</View>
         <Button title="Apply resize" disabled={disabled} onPress={()=>run(()=>void editor.apply({type:'resize',width:integer(rw,'Width',1),height:integer(rh,'Height',1)}))}/>
@@ -76,6 +80,8 @@ export function PhotoEditorScreen({route}: Props) {
         <Button title="Save to gallery" disabled={disabled} onPress={()=>run(()=>void editor.save(format,format==='jpeg'?integer(quality,'Quality',1):100))}/>
         {saved && <Text selectable style={{color:colors.success}}>Saved: {saved.fileName} ({saved.width} × {saved.height})\n{saved.uri}</Text>}
       </ScrollView>
+      {adjustOpen && preview && session && <PhotoAdjustmentsModal key={preview.uri} image={preview} sessionId={session.sessionId}
+        onCancel={()=>setAdjustOpen(false)} onApply={operation=>{setAdjustOpen(false);void editor.apply(operation);}}/>}
       {cropOpen && preview && <VisualCropModal key={preview.uri} image={preview}
         onCancel={()=>setCropOpen(false)}
         onApply={operation=>{

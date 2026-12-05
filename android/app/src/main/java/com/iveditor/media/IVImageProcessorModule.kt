@@ -36,7 +36,7 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
     }
     private val executor = Executors.newSingleThreadExecutor()
     private val root = File(context.cacheDir, "iv-photo-sessions")
-    private data class Session(val dir: File, val original: File, val previews: MutableList<File> = mutableListOf())
+    private data class Session(val dir: File, val original: File, val previews: MutableList<File> = mutableListOf(), val drafts: MutableList<File> = mutableListOf())
     private val sessions = mutableMapOf<String, Session>()
     override fun getName() = NAME
 
@@ -110,6 +110,64 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
         require(n.isFinite() && n >= Int.MIN_VALUE && n <= Int.MAX_VALUE && n == n.toInt().toDouble()) { "$key must be an integer." }
         return n.toInt()
     }
+    private fun adjustmentValues(op: JSONObject): AdjustmentValues {
+        require(op.getString("type") == "adjust") { "Invalid adjustment operation." }
+        val v = op.getJSONObject("values")
+        return AdjustmentValues(number(v,"brightness"),number(v,"contrast"),number(v,"saturation"),
+            number(v,"exposure"),number(v,"warmth"),number(v,"sharpness"),number(v,"highlights"),
+            number(v,"shadows"),number(v,"tint"),number(v,"vignette"))
+    }
+    private fun adjust(bitmap: Bitmap, values: AdjustmentValues): Bitmap {
+        if (values.isNeutral()) return bitmap
+        val w=bitmap.width; val h=bitmap.height
+        val math=PhotoAdjustments(values,w,h)
+        val output=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        output.setHasAlpha(bitmap.hasAlpha())
+        try {
+            var above=IntArray(w); var current=IntArray(w); var below=IntArray(w)
+            val row=IntArray(w)
+            bitmap.getPixels(current,0,w,0,0,w,1)
+            current.copyInto(above)
+            bitmap.getPixels(below,0,w,0,1.coerceAtMost(h-1),w,1)
+            for (y in 0 until h) {
+                math.processRow(y,above,current,below,row)
+                output.setPixels(row,0,w,0,y,w,1)
+                val reusable=above; above=current; current=below; below=reusable
+                bitmap.getPixels(below,0,w,0,(y+2).coerceAtMost(h-1),w,1)
+            }
+            return output
+        } catch (e: Throwable) { output.recycle(); throw e }
+    }
+    /** Drafts use the latest committed preview, not earlier draft pixels. No history mutation. */
+    private fun adjustmentDraft(s: Session, op: JSONObject): JSONObject {
+        val values=adjustmentValues(op)
+        val source=s.previews.lastOrNull() ?: File(s.dir,"original-preview.png")
+        val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        BitmapFactory.decodeFile(source.absolutePath,bounds)
+        checkSize(bounds.outWidth,bounds.outHeight)
+        var sample=1
+        while (maxOf(bounds.outWidth,bounds.outHeight)/sample >= 2048) sample*=2
+        var bitmap=BitmapFactory.decodeFile(source.absolutePath,BitmapFactory.Options().apply {
+            inSampleSize=sample; inPreferredConfig=Bitmap.Config.ARGB_8888
+        }) ?: error("Cannot decode adjustment preview.")
+        val file=File(s.dir,"draft-${UUID.randomUUID()}.png")
+        try {
+            val longest=maxOf(bitmap.width,bitmap.height)
+            if (longest>1024) {
+                val scale=1024.0/longest
+                val scaled=Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),(bitmap.height*scale).toInt().coerceAtLeast(1),true)
+                if (scaled !== bitmap) { bitmap.recycle(); bitmap=scaled }
+            }
+            val next=adjust(bitmap,values)
+            if (next !== bitmap) { bitmap.recycle(); bitmap=next }
+            file.outputStream().use { encode(bitmap,"png",100,it) }
+            val data=result(Uri.fromFile(file).toString(),file.name,"image/png",bitmap.width,bitmap.height,file.length())
+            s.drafts.add(file)
+            while (s.drafts.size>2) s.drafts.removeAt(0).delete()
+            return data
+        } catch (e: Throwable) { file.delete(); throw e }
+        finally { bitmap.recycle() }
+    }
     private fun render(s: Session, operationsJson: String): Bitmap {
         val operations = JSONArray(operationsJson)
         require(operations.length() <= 40) { "Maximum 40 operations per session." }
@@ -137,6 +195,7 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
                         require(x >= 0 && y >= 0 && w > 0 && h > 0 && x.toLong()+w <= bitmap.width && y.toLong()+h <= bitmap.height) { "Crop rectangle is outside the current image." }
                         Bitmap.createBitmap(bitmap, x, y, w, h)
                     }
+                    "adjust" -> adjust(bitmap, adjustmentValues(op))
                     "resize" -> {
                         val w = number(op,"width"); val h = number(op,"height")
                         checkSize(w,h)
@@ -194,7 +253,11 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
         } catch (e: Throwable) { dir.deleteRecursively(); throw e }
     }
     override fun renderPreview(sessionId: String, operationsJson: String, promise: Promise) = work(promise) {
-        promise.resolve(preview(session(sessionId),operationsJson).toString())
+        val s=session(sessionId)
+        val data=if (operationsJson.trimStart().startsWith("{")) {
+            adjustmentDraft(s,JSONObject(operationsJson).getJSONObject("draft"))
+        } else preview(s,operationsJson)
+        promise.resolve(data.toString())
     }
     override fun closeSession(sessionId: String, promise: Promise) = work(promise) {
         sessions.remove(sessionId)?.dir?.deleteRecursively()
