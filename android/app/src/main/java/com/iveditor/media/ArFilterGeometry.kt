@@ -6,7 +6,8 @@ import kotlin.math.exp
 
 internal enum class ArFilter(val label: String) {
     NONE("None"), SUNGLASSES("Sunglasses"), HEART_GLASSES("Heart glasses"),
-    DOG("Dog"), CROWN("Crown"), MASK("Mask"), CHEEK_HEARTS("Cheek hearts");
+    DOG("Dog"), CROWN("Crown"), MASK("Mask"), CHEEK_HEARTS("Cheek hearts"), CAT("Cat"),
+    ROUND_GLASSES("Round glasses"), STAR_CROWN("Star crown"), NEON_MASK("Neon mask");
     companion object { fun fromName(name: String?) = entries.firstOrNull { it.name == name } ?: NONE }
 }
 

@@ -9,7 +9,7 @@ fun main() {
     fun tr(p:ArFilterGeometry.Pose,t:Long=100)=ArFilterGeometry.Tracked(p,t)
     var count=0
     fun test(name:String,fn:()->Unit){fn();count++;println("PASS $name")}
-    test("filter names and fallback") { check(ArFilter.entries.size==7); check(ArFilter.fromName("DOG")==ArFilter.DOG); check(ArFilter.fromName(null)==ArFilter.NONE); check(ArFilter.fromName("invalid")==ArFilter.NONE) }
+    test("filter names and fallback") { check(ArFilter.entries.size==11); check(ArFilter.fromName("DOG")==ArFilter.DOG); check(ArFilter.fromName("NEON_MASK")==ArFilter.NEON_MASK); check(ArFilter.fromName(null)==ArFilter.NONE); check(ArFilter.fromName("invalid")==ArFilter.NONE) }
     test("center and scale") { check(g.pose(eyes(p(80f,100f),p(120f,100f)),200,200)==pose()) }
     test("mirrored eyes") { check(g.pose(eyes(p(80f,80f),p(120f,100f)),200,200)==g.pose(eyes(p(120f,100f),p(80f,80f)),200,200)) }
     test("rotation") { val a=g.pose(eyes(p(80f,80f),p(120f,120f)),200,200)!!; check(abs(a.angle-45f)<.001f);check(a.scale>40f) }

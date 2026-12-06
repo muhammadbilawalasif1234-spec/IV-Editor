@@ -16,6 +16,8 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.SeekBar
+import android.widget.ScrollView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -93,6 +95,10 @@ class LiveFaceCameraActivity : ComponentActivity() {
             showPoints = savedInstanceState?.getBoolean("points", false) ?: false
             showEyeGuide = savedInstanceState?.getBoolean("eyes", false) ?: false
             filter = ArFilter.fromName(savedInstanceState?.getString("filter"))
+            makeupStrength = savedInstanceState?.getInt("makeupStrength", 0) ?: 0
+            makeupTone = ArMakeupGeometry.Tone.fromName(savedInstanceState?.getString("makeupTone"))
+            showBlush = savedInstanceState?.getBoolean("blush", true) ?: true
+            showLipTint = savedInstanceState?.getBoolean("lips", true) ?: true
             smoothTracking = savedInstanceState?.getBoolean("smooth", true) ?: true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -131,10 +137,60 @@ class LiveFaceCameraActivity : ComponentActivity() {
             addView(filterRow, FrameLayout.LayoutParams(-2,-2))
         }, LinearLayout.LayoutParams(-1,-2))
         refreshFilters()
+        val makeupPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val makeupToggle = button("Makeup controls") {
+            makeupPanel.visibility = if (makeupPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        controls.addView(makeupToggle)
+        makeupPanel.visibility = if (savedInstanceState?.getBoolean("makeupExpanded", false) == true) View.VISIBLE else View.GONE
+        makeupPanel.id = MAKEUP_PANEL_ID
+        val strengthLabel = text("Makeup intensity: ${overlay.makeupStrength}%", 13f)
+        makeupPanel.addView(strengthLabel)
+        makeupPanel.addView(SeekBar(this).apply {
+            max = 100; progress = this@LiveFaceCameraActivity.overlay.makeupStrength
+            contentDescription = "Makeup intensity"
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    this@LiveFaceCameraActivity.overlay.makeupStrength = progress
+                    strengthLabel.text = "Makeup intensity: ${this@LiveFaceCameraActivity.overlay.makeupStrength}%"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        })
+        val makeupSwitches = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        makeupSwitches.addView(toggle("Blush", overlay.showBlush) { overlay.showBlush = it }, LinearLayout.LayoutParams(0,-2,1f))
+        makeupSwitches.addView(toggle("Lip tint", overlay.showLipTint) { overlay.showLipTint = it }, LinearLayout.LayoutParams(0,-2,1f))
+        makeupPanel.addView(makeupSwitches)
+        val toneRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        val toneButtons=mutableMapOf<ArMakeupGeometry.Tone,Button>()
+        fun refreshTones() {
+            toneButtons.forEach { (tone, chip) ->
+                chip.isSelected=tone==overlay.makeupTone
+                chip.backgroundTintList=android.content.res.ColorStateList.valueOf(if(chip.isSelected) Color.rgb(25,112,65) else Color.rgb(53,61,73))
+                chip.setTextColor(Color.WHITE)
+                chip.contentDescription=tone.label + if(chip.isSelected) ", selected" else ""
+            }
+        }
+        for(tone in ArMakeupGeometry.Tone.entries) {
+            val chip=button(tone.label) { overlay.makeupTone=tone; refreshTones() }
+            toneButtons[tone]=chip; toneRow.addView(chip,LinearLayout.LayoutParams(0,-2,1f))
+        }
+        makeupPanel.addView(toneRow);refreshTones()
+        makeupPanel.addView(text("Decorative color overlays; not skin smoothing.",12f))
+        controls.addView(makeupPanel)
         controls.addView(text("On-device AR • Preview only; no photos or videos saved.", 12f))
         action = button("Enable camera") { requestOrRetry() }
         controls.addView(action, LinearLayout.LayoutParams(-1, -2))
-        root.addView(controls, LinearLayout.LayoutParams(-1, -2))
+        val controlsScroll = object : ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val available = View.MeasureSpec.getSize(heightMeasureSpec)
+                val screenCap = (resources.displayMetrics.heightPixels * .46f).toInt().coerceAtLeast(dp(100))
+                val cap = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED) screenCap else minOf(available,screenCap)
+                super.onMeasure(widthMeasureSpec,View.MeasureSpec.makeMeasureSpec(cap,View.MeasureSpec.AT_MOST))
+            }
+        }.apply { isFillViewport = false; addView(controls, FrameLayout.LayoutParams(-1,-2)) }
+        root.addView(controlsScroll, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -157,6 +213,9 @@ class LiveFaceCameraActivity : ComponentActivity() {
         outState.putBoolean("boxes", overlay.showBoxes); outState.putBoolean("points", overlay.showPoints)
         outState.putBoolean("eyes", overlay.showEyeGuide)
         outState.putString("filter", overlay.filter.name); outState.putBoolean("smooth", overlay.smoothTracking)
+        outState.putInt("makeupStrength",overlay.makeupStrength); outState.putString("makeupTone",overlay.makeupTone.name)
+        outState.putBoolean("blush",overlay.showBlush); outState.putBoolean("lips",overlay.showLipTint)
+        outState.putBoolean("makeupExpanded",findViewById<View>(MAKEUP_PANEL_ID)?.visibility == View.VISIBLE)
         super.onSaveInstanceState(outState)
     }
 
@@ -252,5 +311,5 @@ class LiveFaceCameraActivity : ComponentActivity() {
         runCatching { camera?.unbind() }
         runCatching { detector?.close() }; detector = null
     }
-    companion object { private const val TAG = "IVLiveCamera" }
+    companion object { private const val TAG = "IVLiveCamera"; private const val MAKEUP_PANEL_ID = 0x00495353 }
 }

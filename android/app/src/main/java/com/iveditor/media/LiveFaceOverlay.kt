@@ -14,9 +14,22 @@ internal class LiveFaceOverlay(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private data class Snapshot(val id: Int?, val box: LiveFaceGeometry.Box,
-        val points: List<LiveFaceGeometry.Point>, val eyes: LiveFaceGeometry.EyeGuide?)
+        val points: List<LiveFaceGeometry.Point>, val eyes: LiveFaceGeometry.EyeGuide?,
+        val cheekA: LiveFaceGeometry.Point?, val cheekB: LiveFaceGeometry.Point?,
+        val mouthA: LiveFaceGeometry.Point?, val mouthB: LiveFaceGeometry.Point?, val mouthBottom: LiveFaceGeometry.Point?)
     private var snapshots = emptyList<Snapshot>()
     private val arRenderer = ArFilterRenderer()
+    private val makeupRenderer = ArMakeupRenderer()
+    private var makeupLayouts = emptyList<ArMakeupGeometry.Layout>()
+    var makeupStrength = 0
+        set(value) { field = value.coerceIn(0,100); invalidate() }
+    var makeupTone = ArMakeupGeometry.Tone.ROSE
+        set(value) { field = value; invalidate() }
+    var showBlush = true
+        set(value) { field = value; invalidate() }
+    var showLipTint = true
+        set(value) { field = value; invalidate() }
+
     private var arTracking = emptyMap<Int, ArFilterGeometry.Tracked>()
     private var arPoses = emptyList<ArFilterGeometry.Pose>()
     var filter = ArFilter.NONE
@@ -36,17 +49,23 @@ internal class LiveFaceOverlay(context: Context) : View(context) {
             fun point(type: Int) = face.getLandmark(type)?.position?.let { LiveFaceGeometry.Point(it.x, it.y) }
             Snapshot(face.trackingId, LiveFaceGeometry.Box(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat()),
                 face.allLandmarks.map { LiveFaceGeometry.Point(it.position.x, it.position.y) },
-                LiveFaceGeometry.eyeGuide(point(FaceLandmark.LEFT_EYE), point(FaceLandmark.RIGHT_EYE)))
+                LiveFaceGeometry.eyeGuide(point(FaceLandmark.LEFT_EYE), point(FaceLandmark.RIGHT_EYE)),
+                point(FaceLandmark.LEFT_CHEEK), point(FaceLandmark.RIGHT_CHEEK),
+                point(FaceLandmark.MOUTH_LEFT), point(FaceLandmark.MOUTH_RIGHT), point(FaceLandmark.MOUTH_BOTTOM))
         }
-        val candidates = snapshots.mapNotNull { face ->
-            ArFilterGeometry.pose(face.eyes, width, height)?.let { face.id to it }
+        val valid = snapshots.mapNotNull { face ->
+            ArFilterGeometry.pose(face.eyes, width, height)?.let { face to it }
+        }
+        val candidates = valid.map { (face, pose) -> face.id to pose }
+        makeupLayouts = valid.map { (face, pose) ->
+            ArMakeupGeometry.layout(pose, face.cheekA, face.cheekB, face.mouthA, face.mouthB, face.mouthBottom)
         }
         val (tracking, poses) = ArFilterGeometry.next(if (smoothTracking) arTracking else emptyMap(), candidates, SystemClock.elapsedRealtime())
         arTracking = if (smoothTracking) tracking else emptyMap()
         arPoses = poses
         invalidate()
     }
-    fun clear() { snapshots = emptyList(); arTracking = emptyMap(); arPoses = emptyList(); invalidate() }
+    fun clear() { snapshots = emptyList(); arTracking = emptyMap(); arPoses = emptyList(); makeupLayouts = emptyList(); invalidate() }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
         clear()
@@ -54,7 +73,10 @@ internal class LiveFaceOverlay(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        for (pose in arPoses) arRenderer.draw(canvas, filter, pose)
+        for ((i, pose) in arPoses.withIndex()) {
+            makeupLayouts.getOrNull(i)?.let { makeupRenderer.draw(canvas,pose,it,makeupStrength,makeupTone,showBlush,showLipTint) }
+            arRenderer.draw(canvas, filter, pose)
+        }
         for (face in snapshots) {
             val box = LiveFaceGeometry.clipped(face.box, width, height) ?: continue
             if (showBoxes) {

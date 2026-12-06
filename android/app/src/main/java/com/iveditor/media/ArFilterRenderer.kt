@@ -28,6 +28,15 @@ internal class ArFilterRenderer {
         path.cubicTo(x+s*.45f,y-s*.86f,x+s*1.1f,y-s*.15f,x,y+s*.55f); path.close()
         fill(col); c.drawPath(path,paint)
     }
+    private fun star(c: Canvas,x: Float,y: Float,r: Float,col: Int) {
+        path.reset()
+        for (i in 0 until 10) {
+            val a=-Math.PI/2+i*Math.PI/5; val radius=if(i%2==0) r else r*.45f
+            val px=x+(kotlin.math.cos(a)*radius).toFloat(); val py=y+(kotlin.math.sin(a)*radius).toFloat()
+            if(i==0) path.moveTo(px,py) else path.lineTo(px,py)
+        }
+        path.close(); fill(col); c.drawPath(path,paint)
+    }
     fun draw(c: Canvas,filter: ArFilter,p: ArFilterGeometry.Pose) {
         if (filter == ArFilter.NONE) return
         val save = c.save()
@@ -71,6 +80,46 @@ internal class ArFilterRenderer {
                     fill(Color.rgb(66,30,105)); c.drawPath(path,paint); stroke(gold,.035f); c.drawPath(path,paint)
                     circle(c,0f,-.19f,.065f,gold)
                     path.fillType=Path.FillType.WINDING
+                }
+                ArFilter.CAT -> {
+                    for (side in listOf(-1f,1f)) {
+                        val saved=c.save(); c.translate(side*.78f,-.79f); c.rotate(side*12f)
+                        path.reset(); path.moveTo(-.34f,.15f); path.lineTo(0f,-.65f); path.lineTo(.34f,.15f); path.close()
+                        fill(dark); c.drawPath(path,paint)
+                        path.reset(); path.moveTo(-.20f,.04f); path.lineTo(0f,-.40f); path.lineTo(.20f,.04f); path.close()
+                        fill(pink); c.drawPath(path,paint); c.restoreToCount(saved)
+                        for (i in 0..2) line(c,side*.28f,.54f+i*.095f,side*(.92f+i*.035f),.43f+i*.19f,dark,.035f)
+                    }
+                    heart(c,0f,.43f,.23f,pink); line(c,0f,.54f,0f,.65f,dark,.03f)
+                }
+                ArFilter.ROUND_GLASSES -> {
+                    line(c,-.13f,-.03f,.13f,-.03f,gold,.065f)
+                    for (x in listOf(-.5f,.5f)) {
+                        circle(c,x,0f,.39f,Color.argb(100,54,68,85))
+                        stroke(gold,.055f); c.drawCircle(x,0f,.39f,paint)
+                        line(c,x-.22f,-.15f,x-.06f,-.24f,Color.argb(190,255,255,255),.028f)
+                    }
+                    line(c,-.89f,-.04f,-1.08f,-.16f,gold,.05f); line(c,.89f,-.04f,1.08f,-.16f,gold,.05f)
+                }
+                ArFilter.STAR_CROWN -> {
+                    for (i in 0..4) {
+                        val x=(i-2)*.42f; val y=-1.28f+kotlin.math.abs(i-2)*.12f
+                        star(c,x,y,if(i==2) .32f else .22f,gold)
+                        star(c,x,y,if(i==2) .16f else .11f,Color.rgb(255,244,186))
+                    }
+                    line(c,-.92f,-1.0f,.92f,-1.0f,gold,.065f)
+                }
+                ArFilter.NEON_MASK -> {
+                    for (side in listOf(-1f,1f)) {
+                        val x=side*.5f
+                        path.reset(); path.moveTo(x-.43f,-.06f); path.lineTo(x,-.39f); path.lineTo(x+.43f,-.06f); path.lineTo(x,.34f); path.close()
+                        fill(Color.argb(95,21,20,62)); c.drawPath(path,paint)
+                        stroke(Color.argb(140,110,65,255),.12f); c.drawPath(path,paint)
+                        stroke(Color.rgb(80,245,255),.055f); c.drawPath(path,paint)
+                        line(c,side*.89f,-.05f,side*1.11f,-.28f,pink,.06f)
+                        star(c,side*.89f,.5f,.12f,pink)
+                    }
+                    line(c,-.08f,-.06f,.08f,-.06f,Color.CYAN,.055f)
                 }
                 ArFilter.CHEEK_HEARTS -> {
                     for (side in listOf(-1f,1f)) {
