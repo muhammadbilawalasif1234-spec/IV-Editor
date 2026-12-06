@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
+import android.os.SystemClock
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceLandmark
 
@@ -15,6 +16,13 @@ internal class LiveFaceOverlay(context: Context) : View(context) {
     private data class Snapshot(val id: Int?, val box: LiveFaceGeometry.Box,
         val points: List<LiveFaceGeometry.Point>, val eyes: LiveFaceGeometry.EyeGuide?)
     private var snapshots = emptyList<Snapshot>()
+    private val arRenderer = ArFilterRenderer()
+    private var arTracking = emptyMap<Int, ArFilterGeometry.Tracked>()
+    private var arPoses = emptyList<ArFilterGeometry.Pose>()
+    var filter = ArFilter.NONE
+        set(value) { field = value; invalidate() }
+    var smoothTracking = true
+        set(value) { field = value; arTracking = emptyMap(); invalidate() }
     var showBoxes = true
         set(value) { field = value; invalidate() }
     var showPoints = true
@@ -30,12 +38,23 @@ internal class LiveFaceOverlay(context: Context) : View(context) {
                 face.allLandmarks.map { LiveFaceGeometry.Point(it.position.x, it.position.y) },
                 LiveFaceGeometry.eyeGuide(point(FaceLandmark.LEFT_EYE), point(FaceLandmark.RIGHT_EYE)))
         }
+        val candidates = snapshots.mapNotNull { face ->
+            ArFilterGeometry.pose(face.eyes, width, height)?.let { face.id to it }
+        }
+        val (tracking, poses) = ArFilterGeometry.next(if (smoothTracking) arTracking else emptyMap(), candidates, SystemClock.elapsedRealtime())
+        arTracking = if (smoothTracking) tracking else emptyMap()
+        arPoses = poses
         invalidate()
     }
-    fun clear() { snapshots = emptyList(); invalidate() }
+    fun clear() { snapshots = emptyList(); arTracking = emptyMap(); arPoses = emptyList(); invalidate() }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w,h,oldw,oldh)
+        clear()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        for (pose in arPoses) arRenderer.draw(canvas, filter, pose)
         for (face in snapshots) {
             val box = LiveFaceGeometry.clipped(face.box, width, height) ?: continue
             if (showBoxes) {

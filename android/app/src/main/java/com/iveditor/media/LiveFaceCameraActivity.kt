@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -88,9 +89,11 @@ class LiveFaceCameraActivity : ComponentActivity() {
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
         overlay = LiveFaceOverlay(this).apply {
-            showBoxes = savedInstanceState?.getBoolean("boxes", true) ?: true
-            showPoints = savedInstanceState?.getBoolean("points", true) ?: true
-            showEyeGuide = savedInstanceState?.getBoolean("eyes", true) ?: true
+            showBoxes = savedInstanceState?.getBoolean("boxes", false) ?: false
+            showPoints = savedInstanceState?.getBoolean("points", false) ?: false
+            showEyeGuide = savedInstanceState?.getBoolean("eyes", false) ?: false
+            filter = ArFilter.fromName(savedInstanceState?.getString("filter"))
+            smoothTracking = savedInstanceState?.getBoolean("smooth", true) ?: true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         frame.addView(preview, FrameLayout.LayoutParams(-1, -1))
@@ -104,7 +107,31 @@ class LiveFaceCameraActivity : ComponentActivity() {
         switches.addView(toggle("Landmarks", overlay.showPoints) { overlay.showPoints = it }, LinearLayout.LayoutParams(0, -2, 1.2f))
         switches.addView(toggle("Eye guide", overlay.showEyeGuide) { overlay.showEyeGuide = it }, LinearLayout.LayoutParams(0, -2, 1.1f))
         controls.addView(switches)
-        controls.addView(text("On-device detection • Preview only; no photos or videos saved.", 12f))
+        controls.addView(toggle("Smooth tracking", overlay.smoothTracking) { overlay.smoothTracking = it })
+        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val filterButtons = mutableMapOf<ArFilter, Button>()
+        val selectedLabel = text("Filter: ${overlay.filter.label}", 13f)
+        fun refreshFilters() {
+            selectedLabel.text = "Filter: ${overlay.filter.label}"
+            filterButtons.forEach { (filter, view) ->
+                view.isSelected = filter == overlay.filter
+                view.backgroundTintList = android.content.res.ColorStateList.valueOf(if (view.isSelected) Color.rgb(25,112,65) else Color.rgb(53,61,73))
+                view.setTextColor(Color.WHITE)
+                view.contentDescription = filter.label + if (view.isSelected) ", selected" else ""
+            }
+        }
+        for (filter in ArFilter.entries) {
+            val chip = button(filter.label) { overlay.filter = filter; refreshFilters() }
+            filterButtons[filter] = chip
+            filterRow.addView(chip, LinearLayout.LayoutParams(-2,-2).apply { marginEnd = dp(4) })
+        }
+        controls.addView(selectedLabel)
+        controls.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(filterRow, FrameLayout.LayoutParams(-2,-2))
+        }, LinearLayout.LayoutParams(-1,-2))
+        refreshFilters()
+        controls.addView(text("On-device AR • Preview only; no photos or videos saved.", 12f))
         action = button("Enable camera") { requestOrRetry() }
         controls.addView(action, LinearLayout.LayoutParams(-1, -2))
         root.addView(controls, LinearLayout.LayoutParams(-1, -2))
@@ -129,6 +156,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
         outState.putBoolean("front", front); outState.putBoolean("asked", permissionAsked)
         outState.putBoolean("boxes", overlay.showBoxes); outState.putBoolean("points", overlay.showPoints)
         outState.putBoolean("eyes", overlay.showEyeGuide)
+        outState.putString("filter", overlay.filter.name); outState.putBoolean("smooth", overlay.smoothTracking)
         super.onSaveInstanceState(outState)
     }
 
