@@ -568,6 +568,76 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
         }
     }
 
+    override fun objectBlurToGallery(uri: String, startMs: Double, endMs: Double, strength: Double, padding: Double, cover: Boolean, coverEmpty: Boolean, category: String, confidence: Double, promise: Promise) {
+        main.post {
+            if (active != null || audioPicker != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
+            if (!validTime(startMs) || !validTime(endMs) || endMs-startMs !in 1000.0..5000.0 || (endMs-startMs)%100.0 != 0.0) {
+                promise.reject("E_RANGE", "Select a 1–5 second object blur segment in 100 ms steps."); return@post
+            }
+            if (!strength.isFinite() || strength !in 1.0..100.0 || strength%1.0!=0.0 || !padding.isFinite() || padding !in 0.0..60.0 || padding%1.0!=0.0) {
+                promise.reject("E_SETTINGS","Invalid object blur strength or padding."); return@post
+            }
+            if (!confidence.isFinite() || confidence%1.0!=0.0 || confidence !in 0.0..100.0 || !ObjectBlurSelection.valid(category,confidence.toInt())) {
+                promise.reject("E_SETTINGS","Invalid object category or classification confidence."); return@post
+            }
+            val source=Uri.parse(uri)
+            if (source.scheme !in listOf("content","file")) { promise.reject("E_URI","Select a local video."); return@post }
+            if (Build.VERSION.SDK_INT < 29 && context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                promise.reject("E_PERMISSION","Storage permission is required on Android 7–9."); return@post
+            }
+            val job=Job(File(context.cacheDir,"iv-object-${UUID.randomUUID()}.mp4"),promise)
+            val dir=File(context.cacheDir,"iv-object-frames-${UUID.randomUUID()}")
+            job.aiFrames=dir
+            active=job
+            Thread({
+                try {
+                    val prepared=ObjectBlurFrames.prepare(context,source,startMs.toLong(),endMs.toLong(),strength.toInt(),padding.toInt(),cover,coverEmpty,category,confidence.toInt(),dir,{job.cancelled}) { p -> job.aiProgress=p*0.75 }
+                    main.post finishPreparation@{
+                        if(active !== job) { dir.deleteRecursively(); return@finishPreparation }
+                        if(job.cancelled) { fail(job,"E_CANCELLED",IOException("Object blur export cancelled.")); return@finishPreparation }
+                        try {
+                            val items=prepared.frames.map { frame ->
+                                val item=MediaItem.Builder().setUri(Uri.fromFile(frame)).setMimeType(MimeTypes.IMAGE_PNG)
+                                    .setImageDurationMs(ObjectBlurFrames.FRAME_MS).build()
+                                EditedMediaItem.Builder(item).setFrameRate(ObjectBlurFrames.FPS).build()
+                            }
+                            val video=EditedMediaItemSequence.Builder(items).build()
+                            val composition=if(prepared.hasAudio) {
+                                val clipping=MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs.toLong()).setEndPositionMs(endMs.toLong()).build()
+                                val audioItem=EditedMediaItem.Builder(MediaItem.Builder().setUri(source).setClippingConfiguration(clipping).build()).setRemoveVideo(true).build()
+                                Composition.Builder(video,EditedMediaItemSequence.Builder(audioItem).build()).setTransmuxAudio(false).setTransmuxVideo(false).build()
+                            } else Composition.Builder(video).setTransmuxVideo(false).build()
+                            val transformer=Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                .addListener(object:Transformer.Listener {
+                                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                        if(active !== job) return
+                                        job.publishing=true
+                                        Thread({
+                                            try {
+                                                require(job.file.isFile && job.file.length()>0 && exportResult.videoFrameCount>0) { "No playable object-blurred video was exported." }
+                                                val result=publish(job.file)
+                                                main.post { if(active === job) { active=null; job.promise.resolve(result) } }
+                                            } catch(e:Exception) { main.post { fail(job,"E_SAVE",e) } }
+                                            finally { job.file.delete(); dir.deleteRecursively() }
+                                        },"IVObjectPublish").start()
+                                    }
+                                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                                        fail(job,"E_OBJECT_BLUR",exportException)
+                                    }
+                                }).build()
+                            job.transformer=transformer
+                            transformer.start(composition,job.file.absolutePath)
+                        } catch(e:Exception) { fail(job,"E_OBJECT_BLUR",e) }
+                    }
+                } catch(e:Throwable) {
+                    android.util.Log.e("IVObjectBlur", "Object blur processing failed", e)
+                    dir.deleteRecursively()
+                    main.post { fail(job,if(job.cancelled) "E_CANCELLED" else "E_OBJECT_BLUR",IOException(e.message ?: "Object blur processing failed.",e)) }
+                }
+            },"IVObjectFrames").start()
+        }
+    }
+
     private fun finishMp3Failure(job: Job, code: String, message: String) {
         if (active !== job) return
         active = null

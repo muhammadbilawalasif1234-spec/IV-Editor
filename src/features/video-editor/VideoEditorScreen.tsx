@@ -1,3 +1,5 @@
+import {ObjectBlurPanel} from './components/ObjectBlurPanel';
+import type {ObjectBlurSettings} from './domain/objectBlurPlan';
 import {FaceBlurPanel} from './components/FaceBlurPanel';
 import type {FaceBlurSettings} from './domain/faceBlurPlan';
 import {AiVideoPanel} from './components/AiVideoPanel';
@@ -22,10 +24,10 @@ import {makeClip,type VideoClip,type OutputCanvas} from './domain/clipCompositio
 import {SplitTimeline} from './components/SplitTimeline';
 import {formatTime,fullRange,type TrimRange} from './domain/trimRange';
 import {clampSplit,defaultCut,retainedRanges,splitRanges,totalRangeDuration} from './domain/cutSplit';
-import {faceBlurToGallery,aiVideoToGallery,blurToGallery,audioToGallery,cancelExport,composeToGallery,cutToGallery,ensureVideoSavePermission,getExportProgress,mp3ToMusic,trimToGallery} from './services/VideoProcessor';
+import {objectBlurToGallery,faceBlurToGallery,aiVideoToGallery,blurToGallery,audioToGallery,cancelExport,composeToGallery,cutToGallery,ensureVideoSavePermission,getExportProgress,mp3ToMusic,trimToGallery} from './services/VideoProcessor';
 
 type Props=NativeStackScreenProps<RootStackParamList,'VideoEditor'>;
-type Mode='trim'|'cut'|'split'|'merge'|'replace'|'audio'|'mp3'|'blur'|'ai'|'face';
+type Mode='trim'|'cut'|'split'|'merge'|'replace'|'audio'|'mp3'|'blur'|'ai'|'face'|'object';
 type Saved={uri:string;label:string;kind:'video'|'audio'};
 type Preview={range:TrimRange;label:string;uri?:string};
 export function VideoEditorScreen({route}:Props){
@@ -78,6 +80,7 @@ export function VideoEditorScreen({route}:Props){
   };
   const exportAudio=(settings:AudioSettings,label:string)=>{if(duration)void runExport(label,()=>audioToGallery(asset.uri,duration,settings));};
   const exportMp3=(settings:Mp3Settings)=>{if(duration)void runExport(`MP3 ${settings.bitrate} kbps`,()=>mp3ToMusic(asset.uri,duration,settings),'audio');};
+  const exportObject=(settings:ObjectBlurSettings)=>{if(duration)void runExport('Object-blurred MP4',()=>objectBlurToGallery(asset.uri,duration,settings));};
   const exportFace=(settings:FaceBlurSettings)=>{if(duration)void runExport('Face-blurred MP4',()=>faceBlurToGallery(asset.uri,duration,settings));};
   const exportAi=(range:TrimRange)=>{if(duration)void runExport('AI enhanced MP4',()=>aiVideoToGallery(asset.uri,range,duration));};
   const exportBlur=(settings:BlurSettings)=>{if(duration)void runExport('Blurred MP4',()=>blurToGallery(asset.uri,duration,settings));};
@@ -97,7 +100,7 @@ export function VideoEditorScreen({route}:Props){
       }} onError={()=>{setPlaybackError(true);setError('Unable to play this source or selected range. Try Original or a supported local MP4.');}}/>}
       <MediaDetails asset={{...asset,durationMs:duration??asset.durationMs}}/>
       <View style={styles.row}>{action('Original',original,busy||importBusy)}</View>
-      <View style={styles.row}>{(['trim','cut','split','merge','replace','audio','mp3','blur','ai','face'] as const).map(m=>action(m==='trim'?'Trim':m==='cut'?'Cut / remove':m==='split'?'Split':m==='merge'?'Merge':m==='replace'?'Replace':m==='audio'?'Audio':m==='mp3'?'MP3':m==='blur'?'Blur':m==='ai'?'AI enhance':'Face blur',()=>selectMode(m),busy||importBusy||!duration||((m==='cut'||m==='split')&&duration<2),mode===m))}</View>
+      <View style={styles.row}>{(['trim','cut','split','merge','replace','audio','mp3','blur','ai','face','object'] as const).map(m=>action(m==='trim'?'Trim':m==='cut'?'Cut / remove':m==='split'?'Split':m==='merge'?'Merge':m==='replace'?'Replace':m==='audio'?'Audio':m==='mp3'?'MP3':m==='blur'?'Blur':m==='ai'?'AI enhance':m==='face'?'Face blur':'Object blur',()=>selectMode(m),busy||importBusy||!duration||((m==='cut'||m==='split')&&duration<2),mode===m))}</View>
       {duration&&mode==='trim'&&trimRange?<>
         <TrimTimeline durationMs={duration} range={trimRange} disabled={busy} onChange={changeRange}/>
         <Text style={{color:colors.textPrimary}}>Keep: {formatTime(trimRange.endMs-trimRange.startMs)}</Text>
@@ -126,6 +129,7 @@ export function VideoEditorScreen({route}:Props){
       {duration&&mode==='blur'&&<VideoBlurPanel key={duration} uri={asset.uri} durationMs={duration} disabled={busy} onRegionBusy={setImportBusy} onOriginal={original} onPreview={range=>showRange(range,'Original blur range preview')} onExport={exportBlur}/>}
       {duration&&mode==='ai'&&<AiVideoPanel key={duration} durationMs={duration} disabled={busy||importBusy} onOriginal={original} onPreview={range=>showRange(range,'Original AI range preview')} onExport={exportAi}/>}
       {duration&&mode==='face'&&<FaceBlurPanel key={duration} durationMs={duration} disabled={busy||importBusy} onOriginal={original} onPreview={range=>showRange(range,'Original face blur range preview')} onExport={exportFace}/>}
+      {duration&&mode==='object'&&<ObjectBlurPanel key={duration} durationMs={duration} disabled={busy||importBusy} onOriginal={original} onPreview={range=>showRange(range,'Original object blur range preview')} onExport={exportObject}/>}
       {duration?(mode==='trim'||mode==='cut'||mode==='split')?action('Reset selection',reset,busy):null:<Text style={{color:colors.textSecondary}}>Loading video duration…</Text>}
       {busy&&<View style={{gap:8}}><ActivityIndicator color={colors.primary}/><Text style={{color:colors.textPrimary}}>{progress===-2?'Saving completed file…':progress<0?'Preparing / processing media…':`Exporting: ${Math.round(progress)}%`}</Text>{progress>=0&&<View style={styles.progressTrack}><View style={{height:6,width:`${Math.max(0,Math.min(100,progress))}%`,backgroundColor:colors.primary}}/></View>}{action('Cancel export',()=>{void cancel();},progress===-2)}</View>}
       {!busy&&!importBusy&&saved.length>0&&<><Text style={{color:colors.textPrimary,fontWeight:'600'}}>Latest exports</Text>{saved.map(item=><View key={item.uri} style={{gap:4}}>{action(`Play ${item.label}`,()=>{setViewOutput(item);setPreview(null);setPlaybackError(false);setError(null);})}<Text selectable style={{color:colors.textSecondary}}>{item.uri}</Text></View>)}</>}
