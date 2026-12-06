@@ -95,6 +95,26 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
     }
     init { context.addActivityEventListener(audioListener) }
 
+    override fun openLiveCamera(promise: Promise) {
+        main.post {
+            val activity = context.currentActivity
+            if (activity == null || activity.isFinishing || activity.isDestroyed) {
+                promise.reject("E_CAMERA_ACTIVITY", "Open IVEditor before launching the camera.")
+                return@post
+            }
+            if (active != null || audioPicker != null) {
+                promise.reject("E_BUSY", "Finish the active media operation first.")
+                return@post
+            }
+            try {
+                activity.startActivity(Intent(activity, LiveFaceCameraActivity::class.java))
+                promise.resolve(true)
+            } catch (e: Exception) {
+                promise.reject("E_CAMERA_LAUNCH", e.message ?: "Unable to open camera.", e)
+            }
+        }
+    }
+
     override fun pickAudio(promise: Promise) {
         main.post {
             if (active != null || audioPicker != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }

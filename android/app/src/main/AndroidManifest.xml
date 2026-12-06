@@ -23,6 +23,31 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
+        
       </activity>
+      <activity
+    android:name=".media.LiveFaceCameraActivity"
+    android:exported="false"
+    android:theme="@android:style/Theme.Material.NoActionBar"
+    android:launchMode="singleTop" />
     </application>
+
+    <uses-permission android:name="android.permission.CAMERA" />
+
+<uses-feature
+    android:name="android.hardware.camera.any"
+    android:required="false" />
+
+<uses-feature
+    android:name="android.hardware.camera"
+    android:required="false" />
+
+<uses-feature
+    android:name="android.hardware.camera.autofocus"
+    android:required="false" />
+
+<uses-feature
+    android:name="android.hardware.camera.front"
+    android:required="false" />
+
 </manifest>

@@ -1,0 +1,228 @@
+package com.iveditor.media
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.mlkit.vision.MlKitAnalyzer
+import androidx.camera.view.CameraController
+import androidx.camera.view.LifecycleCameraController
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetector
+import com.google.mlkit.vision.face.FaceDetectorOptions
+
+/** A self-contained native preview. No frame recording, network requests or face recognition. */
+class LiveFaceCameraActivity : ComponentActivity() {
+    private lateinit var preview: PreviewView
+    private lateinit var overlay: LiveFaceOverlay
+    private lateinit var status: TextView
+    private lateinit var action: Button
+    private lateinit var switchCamera: Button
+    private var controller: LifecycleCameraController? = null
+    private var detector: FaceDetector? = null
+    private var front = true
+    private var generation = 0L
+    private var permissionAsked = false
+    private var hasFront = false
+    private var hasRear = false
+    private var lastError: String? = null
+    private val executor by lazy { ContextCompat.getMainExecutor(this) }
+    private val stale = Runnable {
+        overlay.clear()
+        if (controller != null) {
+            status.text = "Waiting for fresh camera frames…"
+            action.text = "Retry camera"; action.visibility = View.VISIBLE
+        }
+    }
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@registerForActivityResult
+        if (granted) startCamera() else showPermission()
+    }
+
+    private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
+    private fun allowed() = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    private fun text(value: String, size: Float) = TextView(this).apply { text = value; textSize = size; setTextColor(Color.WHITE) }
+    private fun button(label: String, click: () -> Unit) = Button(this).apply { text = label; isAllCaps = false; setOnClickListener { click() } }
+    private fun toggle(label: String, initial: Boolean, changed: (Boolean) -> Unit) = CheckBox(this).apply {
+        text = label; setTextColor(Color.WHITE); isChecked = initial; setOnCheckedChangeListener { _, value -> changed(value) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        front = savedInstanceState?.getBoolean("front", true) ?: true
+        permissionAsked = savedInstanceState?.getBoolean("asked", false) ?: false
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(18, 22, 27))
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
+        header.addView(button("Back") { finish() })
+        header.addView(text("Live AR camera", 20f).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
+        switchCamera = button("Flip") {
+            if (hasFront && hasRear) { front = !front; stopCamera(); startCamera() }
+        }.apply { isEnabled = false; contentDescription = "Switch front or rear camera" }
+        header.addView(switchCamera)
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+        val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        preview = PreviewView(this).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+        overlay = LiveFaceOverlay(this).apply {
+            showBoxes = savedInstanceState?.getBoolean("boxes", true) ?: true
+            showPoints = savedInstanceState?.getBoolean("points", true) ?: true
+            showEyeGuide = savedInstanceState?.getBoolean("eyes", true) ?: true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        frame.addView(preview, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(8)) }
+        status = text("Starting camera…", 15f).apply { minHeight = dp(34); gravity = Gravity.CENTER_VERTICAL }
+        controls.addView(status)
+        val switches = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        switches.addView(toggle("Boxes", overlay.showBoxes) { overlay.showBoxes = it }, LinearLayout.LayoutParams(0, -2, 1f))
+        switches.addView(toggle("Landmarks", overlay.showPoints) { overlay.showPoints = it }, LinearLayout.LayoutParams(0, -2, 1.2f))
+        switches.addView(toggle("Eye guide", overlay.showEyeGuide) { overlay.showEyeGuide = it }, LinearLayout.LayoutParams(0, -2, 1.1f))
+        controls.addView(switches)
+        controls.addView(text("On-device detection • Preview only; no photos or videos saved.", 12f))
+        action = button("Enable camera") { requestOrRetry() }
+        controls.addView(action, LinearLayout.LayoutParams(-1, -2))
+        root.addView(controls, LinearLayout.LayoutParams(-1, -2))
+        setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (allowed()) startCamera() else showPermission()
+    }
+    override fun onStop() {
+        stopCamera()
+        super.onStop()
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("front", front); outState.putBoolean("asked", permissionAsked)
+        outState.putBoolean("boxes", overlay.showBoxes); outState.putBoolean("points", overlay.showPoints)
+        outState.putBoolean("eyes", overlay.showEyeGuide)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun showPermission() {
+        overlay.clear(); switchCamera.isEnabled = false
+        status.text = "Camera permission is required for live detection."
+        action.visibility = View.VISIBLE
+        action.text = if (permissionAsked && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) "Open app settings" else "Grant camera permission"
+    }
+    private fun requestOrRetry() {
+        if (allowed()) { stopCamera(); startCamera(); return }
+        if (permissionAsked && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+            try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            catch (e: Exception) { Log.w(TAG, "Cannot open settings", e); status.text = "Enable camera permission in Android Settings." }
+        } else { permissionAsked = true; permission.launch(Manifest.permission.CAMERA) }
+    }
+    private fun selector() = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+
+    private fun startCamera() {
+        if (!allowed() || controller != null || isFinishing || isDestroyed) return
+        val token = ++generation
+        lastError = null
+        status.text = "Starting camera…"; switchCamera.isEnabled = false; action.visibility = View.GONE
+        try {
+            val camera = LifecycleCameraController(this)
+            controller = camera
+            val future = camera.initializationFuture
+            future.addListener({
+                if (token != generation || controller !== camera) return@addListener
+                try {
+                    future.get()
+                    hasFront = camera.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
+                    hasRear = camera.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+                    require(hasFront || hasRear) { "No compatible camera is available." }
+                    if (front && !hasFront) front = false
+                    if (!front && !hasRear) front = true
+                    camera.cameraSelector = selector()
+                    camera.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
+                    camera.setImageAnalysisBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    val engine = FaceDetection.getClient(FaceDetectorOptions.Builder()
+                        .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                        .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+                        .enableTracking().build())
+                    detector = engine
+                    camera.setImageAnalysisAnalyzer(executor, MlKitAnalyzer(
+                        listOf(engine), ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED, executor
+                    ) { result ->
+                        if (token == generation && controller === camera) {
+                            overlay.removeCallbacks(stale)
+                            val error = result.getThrowable(engine)
+                            val faces = if (error == null) result.getValue(engine) else null
+                            if (faces == null) {
+                                overlay.clear()
+                                if (error != null && lastError != error.toString()) { Log.w(TAG, "Face analysis failed", error); lastError = error.toString() }
+                                status.text = if (error == null) "Waiting for detection…" else "Face detection unavailable. Tap Retry."
+                                if (error != null) { action.text = "Retry camera"; action.visibility = View.VISIBLE }
+                            } else {
+                                lastError = null
+                                action.visibility = View.GONE
+                                overlay.update(faces)
+                                val count = faces.size
+                                status.text = "${if (front) "Front" else "Rear"} camera • $count ${if (count == 1) "face" else "faces"} detected"
+                            }
+                            overlay.postDelayed(stale, 1000)
+                        }
+                    })
+                    preview.controller = camera
+                    camera.bindToLifecycle(this)
+                    switchCamera.isEnabled = hasFront && hasRear
+                    status.text = "Waiting for face detection…"
+                    overlay.postDelayed(stale, 1000)
+                } catch (e: Exception) { fail(token, e) }
+                catch (e: LinkageError) { fail(token, e) }
+            }, executor)
+        } catch (e: Exception) { fail(token, e) }
+        catch (e: LinkageError) { fail(token, e) }
+    }
+
+    private fun fail(token: Long, error: Throwable) {
+        if (token != generation) return
+        Log.e(TAG, "Cannot start live camera", error)
+        stopCamera()
+        status.text = "Camera unavailable. Check permissions or close other camera apps."
+        action.text = "Retry camera"; action.visibility = View.VISIBLE
+    }
+    private fun stopCamera() {
+        ++generation
+        overlay.removeCallbacks(stale); overlay.clear()
+        switchCamera.isEnabled = false
+        val camera = controller; controller = null
+        runCatching { camera?.clearImageAnalysisAnalyzer() }
+        runCatching { preview.controller = null }
+        runCatching { camera?.unbind() }
+        runCatching { detector?.close() }; detector = null
+    }
+    companion object { private const val TAG = "IVLiveCamera" }
+}
