@@ -43,7 +43,7 @@ export function ObjectRemovalModal({image,onCancel,onApply}:Props){
   function apply(){if(!ready||drawing||applying.current)return;try{const op=objectRemovalOperation(image,current.current);applying.current=true;onApply(op);}catch(e){setError(e instanceof Error?e.message:String(e));}}
   return <Modal visible animationType="fade" onRequestClose={onCancel} presentationStyle="fullScreen">
     <SafeAreaProvider><SafeAreaView style={styles.root} edges={['top','bottom','left','right']}>
-      <View style={styles.row}><Button title="Cancel" onPress={onCancel}/><Text style={styles.title}>AI Object Removal</Text><Button title="Clear" disabled={drawing||!count} onPress={()=>{checkpoint();update(blankMask(image));setError('');}}/></View>
+      <View style={styles.row}><Button color="#17683E" title="Cancel" onPress={onCancel}/><Text style={styles.title}>AI Object Removal</Text><Button color="#17683E" title="Clear" disabled={drawing||!count} onPress={()=>{checkpoint();update(blankMask(image));setError('');}}/></View>
       <Text style={styles.text}>Brush over the unwanted object and its shadow. Red areas will be reconstructed.</Text>
       <View style={styles.viewport} onLayout={e=>{drag.current=null;setDrawing(false);setViewport(e.nativeEvent.layout);}}>
         {frame.width>0&&frame.height>0&&<View style={{position:'absolute',left:frame.x,top:frame.y,width:frame.width,height:frame.height,overflow:'hidden'}}>
@@ -54,12 +54,12 @@ export function ObjectRemovalModal({image,onCancel,onApply}:Props){
       </View>
       {failed&&<Text style={styles.error}>Image preview could not be loaded.</Text>}
       <Text style={styles.text}>Brush mode: {erase?'Restore selection':'Select object'} · {Math.round(count/mask.length*100)}% selected</Text>
-      <View style={styles.row}><Button title={erase?'Select object':'Select object ✓'} disabled={drawing} onPress={()=>setErase(false)}/><Button title={erase?'Restore ✓':'Restore'} disabled={drawing} onPress={()=>setErase(true)}/><Button title="Undo stroke" disabled={drawing||!history.length} onPress={undo}/></View>
-      <View style={styles.row}>{[2,4,7].map((r,i)=><Button key={r} title={['Small','Medium','Large'][i]+(r===radius?' ✓':'')} disabled={drawing} onPress={()=>setRadius(r)}/>)}</View>
+      <View style={styles.row}><Button color="#17683E" title={erase?'Select object':'Select object ✓'} disabled={drawing} onPress={()=>setErase(false)}/><Button color="#17683E" title={erase?'Restore ✓':'Restore'} disabled={drawing} onPress={()=>setErase(true)}/><Button color="#17683E" title="Undo stroke" disabled={drawing||!history.length} onPress={undo}/></View>
+      <View style={styles.row}>{[2,4,7].map((r,i)=><Button color="#17683E" key={r} title={['Small','Medium','Large'][i]+(r===radius?' ✓':'')} disabled={drawing} onPress={()=>setRadius(r)}/>)}</View>
       {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      <Button title="Remove selected object (AI)" disabled={!ready||drawing||!count||count>mask.length*.85} onPress={apply}/>
+      <Button color="#17683E" title="Remove selected object (AI)" disabled={!ready||drawing||!count||count>mask.length*.85} onPress={apply}/>
       <Text style={styles.text}>AI processing is offline. Leave surrounding context unselected.</Text>
     </SafeAreaView></SafeAreaProvider>
   </Modal>;
 }
-const styles=StyleSheet.create({root:{flex:1,backgroundColor:'#15171b',padding:12,gap:12},viewport:{flex:1,minHeight:100,backgroundColor:'#08090b'},row:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:5},title:{color:'#fff',fontWeight:'600',fontSize:17},text:{color:'#d6d8dd',fontSize:13},error:{color:'#ff9292'}});
+const styles=StyleSheet.create({root:{flex:1,backgroundColor:'#101615',padding:12,gap:12},viewport:{flex:1,minHeight:100,backgroundColor:'#090F0D'},row:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:5},title:{color:'#fff',fontWeight:'600',fontSize:17},text:{color:'#d6d8dd',fontSize:13},error:{color:'#ff9292'}});

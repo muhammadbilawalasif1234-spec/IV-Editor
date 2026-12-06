@@ -1,18 +1,5 @@
-import React from 'react';
-import { Text, View } from 'react-native';
-import { useTheme } from '../../app-kit';
-import type { MediaAsset } from './types';
-
-export function MediaDetails({ asset }: { asset: MediaAsset }) {
-  const { colors, spacing } = useTheme();
-  const fields = [
-    ['File', asset.fileName || 'Unknown'],
-    ['Format', asset.mimeType || 'Unknown'],
-    ['Dimensions', asset.width && asset.height ? `${asset.width} × ${asset.height}` : 'Unknown'],
-    ['Size', typeof asset.fileSizeBytes === 'number' ? `${(asset.fileSizeBytes / 1048576).toFixed(2)} MB` : 'Unknown'],
-    ...(asset.kind === 'video' ? [['Duration', typeof asset.durationMs === 'number' ? `${(asset.durationMs / 1000).toFixed(2)} s` : 'Unknown']] : []),
-  ];
-  return <View style={{ gap: spacing.xs }}>{fields.map(([key, value]) => (
-    <Text key={key} selectable style={{ color: colors.textSecondary }}>{key}: {value}</Text>
-  ))}</View>;
-}
+import React,{useState} from 'react';
+import {Pressable,Text,View} from 'react-native';
+import {StudioCard,useTheme} from '../../app-kit';
+import type {MediaAsset} from './types';
+export function MediaDetails({asset}:{asset:MediaAsset}){const {colors}=useTheme();const [expanded,setExpanded]=useState(false);const dimensions=asset.width&&asset.height?`${asset.width} × ${asset.height}`:'Unknown';const duration=typeof asset.durationMs==='number'?`${(asset.durationMs/1000).toFixed(2)} s`:'Unknown';return <StudioCard style={{padding:12,gap:8}}><Pressable accessibilityRole="button" accessibilityState={{expanded}} onPress={()=>setExpanded(v=>!v)} style={{flexDirection:'row',alignItems:'center',minHeight:44,gap:8}}><View style={{flex:1,gap:4}}><Text numberOfLines={1} style={{fontWeight:'700',color:colors.textPrimary}}>{asset.fileName||'Current media'}</Text><Text style={{color:colors.textSecondary,fontSize:12}}>{dimensions}{asset.kind==='video'?` · ${duration}`:''}</Text></View><Text style={{color:colors.primary,fontWeight:'700'}}>{expanded?'Hide':'Details'}</Text></Pressable>{expanded&&<View style={{gap:6}}>{[['File',asset.fileName||'Unknown'],['Format',asset.mimeType||'Unknown'],['Dimensions',dimensions],['Size',typeof asset.fileSizeBytes==='number'?`${(asset.fileSizeBytes/1048576).toFixed(2)} MB`:'Unknown'],...(asset.kind==='video'?[['Duration',duration]]:[])].map(([label,value])=><Text selectable key={label} style={{color:colors.textSecondary}}>{label}: {value}</Text>)}</View>}</StudioCard>}

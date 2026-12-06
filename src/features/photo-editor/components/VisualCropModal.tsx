@@ -117,10 +117,10 @@ export function VisualCropModal({image, onCancel, onApply}: Props) {
   );
 }
 const styles = StyleSheet.create({
-  root:{flex:1,backgroundColor:'#111318'}, header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:12,paddingVertical:8},
+  root:{flex:1,backgroundColor:'#101615'}, header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:12,paddingVertical:8},
   action:{padding:12}, text:{color:'#fff',fontSize:14}, title:{color:'#fff',fontSize:17,fontWeight:'600'},
-  viewport:{flex:1,position:'relative',backgroundColor:'#08090b'}, center:{alignItems:'center',justifyContent:'center'},
+  viewport:{flex:1,position:'relative',backgroundColor:'#090F0D'}, center:{alignItems:'center',justifyContent:'center'},
   shade:{backgroundColor:'rgba(0,0,0,0.65)'}, outline:{borderWidth:1,borderColor:'#fff'}, grid:{backgroundColor:'rgba(255,255,255,0.65)'},
-  footer:{padding:16,gap:10}, dimensions:{color:'#fff',textAlign:'center',fontWeight:'600'}, hint:{color:'#bbc2ca',textAlign:'center'},
-  apply:{backgroundColor:'#16834b',borderRadius:8,padding:14,alignItems:'center'}, disabled:{opacity:0.45},
+  footer:{padding:16,gap:10}, dimensions:{color:'#fff',textAlign:'center',fontWeight:'600'}, hint:{color:'#B3C6BB',textAlign:'center'},
+  apply:{backgroundColor:'#17683E',borderRadius:8,padding:14,alignItems:'center'}, disabled:{opacity:0.45},
 });

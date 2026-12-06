@@ -20,4 +20,4 @@ export function AiVideoPanel({durationMs,disabled,onOriginal,onPreview,onExport}
   <Text style={styles.hint}>Offline CPU inference. Original audio is retained if present. Play the exported video to inspect the AI result.</Text>
  </View>;
 }
-const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#20242c',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:14},hint:{color:'#b9c1ce',fontSize:12},button:{padding:12,borderRadius:6,backgroundColor:'#414958',minHeight:44,justifyContent:'center'}});
+const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#172620',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:14},hint:{color:'#B3C6BB',fontSize:12},button:{padding:12,borderRadius:6,backgroundColor:'#30483C',minHeight:44,justifyContent:'center'}});

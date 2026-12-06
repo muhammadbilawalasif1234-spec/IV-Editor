@@ -9,7 +9,7 @@ import Video from 'react-native-video';
 import {useIsFocused,usePreventRemove} from '@react-navigation/native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
-import {useTheme} from '../../app-kit';
+import {StudioChip,SectionTitle,useTheme} from '../../app-kit';
 import {MediaDetails} from '../../core/media/MediaDetails';
 import type {RootStackParamList} from '../../app/navigation/types';
 import {TrimTimeline} from './components/TrimTimeline';
@@ -89,10 +89,10 @@ export function VideoEditorScreen({route}:Props){
   const ready=!!duration&&!busy&&!playbackError;
   const kept=useMemo(()=>{if(!cutRange||!duration)return [];try{return retainedRanges(cutRange,duration);}catch{return [];}},[cutRange,duration]);
   const parts=useMemo(()=>duration&&duration>=2&&splitAt>0&&splitAt<duration?splitRanges(splitAt,duration):null,[duration,splitAt]);
-  const action=(label:string,onPress:()=>void,disabled=false,selected=false)=><Pressable key={label} accessibilityRole="button" accessibilityState={{disabled,selected}} onPress={onPress} disabled={disabled} style={[styles.button,{backgroundColor:colors.primary},selected&&{borderWidth:2,borderColor:colors.accent},disabled&&{opacity:.45}]}><Text style={{color:colors.background,fontWeight:'600',textAlign:'center'}}>{label}</Text></Pressable>;
+  const action=(label:string,onPress:()=>void,disabled=false,selected=false)=><Pressable key={label} accessibilityRole="button" accessibilityState={{disabled,selected}} onPress={onPress} disabled={disabled} style={[styles.button,{backgroundColor:selected||/export|save/i.test(label)?colors.primary:colors.card,borderColor:selected?colors.primary:colors.border,borderWidth:1},disabled&&{opacity:.45}]}><Text style={{color:selected||/export|save/i.test(label)?colors.background:colors.textPrimary,fontWeight:'700',textAlign:'center'}}>{label}</Text></Pressable>;
   return <SafeAreaView edges={['bottom','left','right']} style={[styles.root,{backgroundColor:colors.background}]}>
-    <ScrollView contentContainerStyle={{padding:spacing.lg,gap:12}}>
-      <Text style={{color:colors.textPrimary,fontWeight:'600'}}>{viewOutput?`Export: ${viewOutput.label}`:preview?preview.label:'Original video'}</Text>
+    <ScrollView contentContainerStyle={{padding:spacing.lg,gap:14,paddingBottom:28}}>
+      <SectionTitle title={viewOutput?'Export preview':preview?'Selection preview':'Video workspace'} subtitle="Select a tool to edit your clip."/><Text style={{color:colors.textPrimary,fontWeight:'600'}}>{viewOutput?`Export: ${viewOutput.label}`:preview?preview.label:'Original video'}</Text>
       {viewOutput?.kind==='audio'&&!busy&&<Text style={{color:colors.textSecondary}}>MP3 playback — use the player controls below.</Text>}
       {busy?<View style={[styles.preview,styles.processing]}><ActivityIndicator color="#fff"/><Text style={{color:'#fff'}}>Playback released during export</Text></View>:<Video key={key} source={source} style={styles.preview} controls resizeMode="contain" paused={!focused||importBusy} playInBackground={false} playWhenInactive={false} onLoad={data=>{
         if(!preview&&!viewOutput){try{const ms=Math.round(data.duration*1000);fullRange(ms);if(knownDuration.current!==ms){knownDuration.current=ms;setDuration(ms);setTrimRange(fullRange(ms));setCutRange(ms>=2?defaultCut(ms):null);setSplitAt(ms>=2?clampSplit(ms/2,ms):0);}}catch(e){setError(e instanceof Error?e.message:String(e));knownDuration.current=null;setDuration(null);setTrimRange(null);setCutRange(null);}}
@@ -100,7 +100,8 @@ export function VideoEditorScreen({route}:Props){
       }} onError={()=>{setPlaybackError(true);setError('Unable to play this source or selected range. Try Original or a supported local MP4.');}}/>}
       <MediaDetails asset={{...asset,durationMs:duration??asset.durationMs}}/>
       <View style={styles.row}>{action('Original',original,busy||importBusy)}</View>
-      <View style={styles.row}>{(['trim','cut','split','merge','replace','audio','mp3','blur','ai','face','object'] as const).map(m=>action(m==='trim'?'Trim':m==='cut'?'Cut / remove':m==='split'?'Split':m==='merge'?'Merge':m==='replace'?'Replace':m==='audio'?'Audio':m==='mp3'?'MP3':m==='blur'?'Blur':m==='ai'?'AI enhance':m==='face'?'Face blur':'Object blur',()=>selectMode(m),busy||importBusy||!duration||((m==='cut'||m==='split')&&duration<2),mode===m))}</View>
+      <SectionTitle title="Editing tools" subtitle="Swipe across the tools or scroll down to the active panel."/>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{(['trim','cut','split','merge','replace','audio','mp3','blur','ai','face','object'] as const).map(m=><StudioChip key={m} title={m==='trim'?'Trim':m==='cut'?'Cut / remove':m==='split'?'Split':m==='merge'?'Merge':m==='replace'?'Replace':m==='audio'?'Audio':m==='mp3'?'MP3':m==='blur'?'Blur':m==='ai'?'AI enhance':m==='face'?'Face blur':'Object blur'} selected={mode===m} onPress={()=>selectMode(m)} disabled={busy||importBusy||!duration||((m==='cut'||m==='split')&&duration<2)}/>)}</ScrollView>
       {duration&&mode==='trim'&&trimRange?<>
         <TrimTimeline durationMs={duration} range={trimRange} disabled={busy} onChange={changeRange}/>
         <Text style={{color:colors.textPrimary}}>Keep: {formatTime(trimRange.endMs-trimRange.startMs)}</Text>
@@ -137,4 +138,4 @@ export function VideoEditorScreen({route}:Props){
     </ScrollView>
   </SafeAreaView>;
 }
-const styles=StyleSheet.create({root:{flex:1},preview:{height:240,width:'100%',backgroundColor:'#000'},processing:{alignItems:'center',justifyContent:'center',gap:12},row:{flexDirection:'row',gap:8,flexWrap:'wrap'},button:{padding:12,borderRadius:8,minHeight:44,justifyContent:'center'},progressTrack:{height:6,backgroundColor:'#88888844',borderRadius:3,overflow:'hidden'}});
+const styles=StyleSheet.create({root:{flex:1},preview:{height:260,width:'100%',backgroundColor:'#090F0D',borderRadius:18,overflow:'hidden'},processing:{alignItems:'center',justifyContent:'center',gap:12},row:{flexDirection:'row',gap:8,flexWrap:'wrap'},button:{padding:12,borderRadius:14,minHeight:48,justifyContent:'center'},progressTrack:{height:6,backgroundColor:'#88888844',borderRadius:3,overflow:'hidden'}});

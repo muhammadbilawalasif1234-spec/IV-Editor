@@ -29,13 +29,16 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
       onPress={onPress}
       disabled={disabled || loading}
       activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityState={{disabled: !!disabled || loading, busy: loading}}
       style={[
         styles.button,
         {
           backgroundColor: colors.primary,
+          minHeight: 48,
           paddingVertical: spacing.md,
           paddingHorizontal: spacing.lg,
-          borderRadius: spacing.radiusMd,
+          borderRadius: 14,
         },
         disabled || loading ? styles.disabled : styles.enabled,
         style,
@@ -59,7 +62,7 @@ const styles = StyleSheet.create({
   },
   text: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   disabled: {
     opacity: 0.6,

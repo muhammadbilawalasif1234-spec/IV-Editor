@@ -20,7 +20,7 @@ export function FaceBlurPanel({durationMs,disabled,onOriginal,onPreview,onExport
   <View style={styles.row}><Text style={styles.hint}>Solid black face cover instead of blur</Text><Switch value={cover} disabled={disabled} onValueChange={setCover}/></View>
   {!cover&&<AdjustmentSlider label="Blur strength" min={1} value={strength} disabled={disabled} onStart={()=>{}} onChange={setStrength} onEnd={setStrength}/>}
   <Text style={styles.hint}>Face margin: {padding}% on each side</Text>
-  <View style={styles.row}>{[0,15,25,40,60].map(p=><Pressable key={p} disabled={disabled} onPress={()=>setPadding(p)} style={[styles.button,p===padding&&{backgroundColor:'#17683e'}]}><Text style={styles.heading}>{p}%</Text></Pressable>)}</View>
+  <View style={styles.row}>{[0,15,25,40,60].map(p=><Pressable key={p} disabled={disabled} onPress={()=>setPadding(p)} style={[styles.button,p===padding&&{backgroundColor:'#17683E'}]}><Text style={styles.heading}>{p}%</Text></Pressable>)}</View>
   <View style={styles.row}><Text style={[styles.hint,{flex:1}]}>Cover entire frame when no face is detected</Text><Switch disabled={disabled} value={coverEmpty} onValueChange={setCoverEmpty}/></View>
   {plan?<Text style={styles.hint}>{formatTime(plan.startMs)} – {formatTime(plan.endMs)} · {plan.frames} frames · 10 fps</Text>:<Text style={{color:'#fca5a5'}}>Select a 1–5 second range.</Text>}
   {btn('Preview original range',()=>{if(plan)onPreview(plan);},!plan)}
@@ -28,4 +28,4 @@ export function FaceBlurPanel({durationMs,disabled,onOriginal,onPreview,onExport
   <Text style={{color:'#fbbf24',fontSize:12}}>Detection can miss faces, including small, turned or obstructed faces. Review every exported frame before sharing. Blur is not guaranteed anonymization; voices remain audible.</Text>
  </View>;
 }
-const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#20242c',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:14},hint:{color:'#b9c1ce',fontSize:12},button:{padding:12,borderRadius:6,backgroundColor:'#414958',minHeight:44,justifyContent:'center'},row:{flexDirection:'row',gap:6,alignItems:'center',flexWrap:'wrap'}});
+const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#172620',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:14},hint:{color:'#B3C6BB',fontSize:12},button:{padding:12,borderRadius:6,backgroundColor:'#30483C',minHeight:44,justifyContent:'center'},row:{flexDirection:'row',gap:6,alignItems:'center',flexWrap:'wrap'}});

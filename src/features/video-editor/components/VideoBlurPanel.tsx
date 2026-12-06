@@ -46,4 +46,4 @@ export function VideoBlurPanel({uri,durationMs,disabled,onOriginal,onPreview,onE
     {frame&&<BlurRegionModal image={frame} initial={region} onCancel={close} onApply={r=>{setRegion(r);close();}}/>}
   </View>;
 }
-const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#20242c',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:15},hint:{color:'#b9c1ce',fontSize:12},row:{flexDirection:'row',flexWrap:'wrap',gap:6},button:{padding:12,minHeight:44,justifyContent:'center',borderRadius:6,backgroundColor:'#414958'},buttonText:{color:'#fff',fontWeight:'600',fontSize:13}});
+const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#172620',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:15},hint:{color:'#B3C6BB',fontSize:12},row:{flexDirection:'row',flexWrap:'wrap',gap:6},button:{padding:12,minHeight:44,justifyContent:'center',borderRadius:6,backgroundColor:'#30483C'},buttonText:{color:'#fff',fontWeight:'600',fontSize:13}});

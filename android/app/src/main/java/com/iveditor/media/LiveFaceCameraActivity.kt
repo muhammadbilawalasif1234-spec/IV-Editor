@@ -87,7 +87,14 @@ class LiveFaceCameraActivity : ComponentActivity() {
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
     private fun allowed() = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     private fun text(value: String, size: Float) = TextView(this).apply { text = value; textSize = size; setTextColor(Color.WHITE) }
-    private fun button(label: String, click: () -> Unit) = Button(this).apply { text = label; isAllCaps = false; setOnClickListener { click() } }
+    private fun button(label: String, click: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; textSize = 14f; minHeight = dp(48)
+        setTextColor(Color.WHITE)
+        backgroundTintList = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(Color.rgb(57,76,66), Color.rgb(32,45,40)))
+        setOnClickListener { click() }
+    }
     private fun toggle(label: String, initial: Boolean, changed: (Boolean) -> Unit) = CheckBox(this).apply {
         text = label; setTextColor(Color.WHITE); isChecked = initial; setOnCheckedChangeListener { _, value -> changed(value) }
     }
@@ -97,11 +104,11 @@ class LiveFaceCameraActivity : ComponentActivity() {
         front = savedInstanceState?.getBoolean("front", true) ?: true
         permissionAsked = savedInstanceState?.getBoolean("asked", false) ?: false
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(18, 22, 27))
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(16, 22, 21))
         }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(6)) }
         header.addView(button("Back") { finish() })
-        header.addView(text("Live AR camera", 20f).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(text("AR Studio", 20f).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
         switchCamera = button("Flip") {
             if (!photoBusy && videoJob == null && hasFront && hasRear) { front = !front; stopCamera(); startCamera() }
         }.apply { isEnabled = false; contentDescription = "Switch front or rear camera" }
@@ -127,7 +134,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
         frame.addView(preview, FrameLayout.LayoutParams(-1, -1))
         frame.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(8)) }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(10)); setBackgroundColor(Color.rgb(26,36,33)) }
         status = text("Starting camera…", 15f).apply { minHeight = dp(34); gravity = Gravity.CENTER_VERTICAL }
         controls.addView(status)
         val switches = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -143,7 +150,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
             selectedLabel.text = "Filter: ${overlay.filter.label}"
             filterButtons.forEach { (filter, view) ->
                 view.isSelected = filter == overlay.filter
-                view.backgroundTintList = android.content.res.ColorStateList.valueOf(if (view.isSelected) Color.rgb(25,112,65) else Color.rgb(53,61,73))
+                view.backgroundTintList = android.content.res.ColorStateList.valueOf(if (view.isSelected) Color.rgb(23,104,62) else Color.rgb(32,45,40))
                 view.setTextColor(Color.WHITE)
                 view.contentDescription = filter.label + if (view.isSelected) ", selected" else ""
             }
@@ -189,7 +196,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
         fun refreshTones() {
             toneButtons.forEach { (tone, chip) ->
                 chip.isSelected=tone==overlay.makeupTone
-                chip.backgroundTintList=android.content.res.ColorStateList.valueOf(if(chip.isSelected) Color.rgb(25,112,65) else Color.rgb(53,61,73))
+                chip.backgroundTintList=android.content.res.ColorStateList.valueOf(if(chip.isSelected) Color.rgb(23,104,62) else Color.rgb(32,45,40))
                 chip.setTextColor(Color.WHITE)
                 chip.contentDescription=tone.label + if(chip.isSelected) ", selected" else ""
             }
@@ -213,7 +220,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
                 super.onMeasure(widthMeasureSpec,View.MeasureSpec.makeMeasureSpec(cap,View.MeasureSpec.AT_MOST))
             }
         }.apply { isFillViewport = false; addView(controls, FrameLayout.LayoutParams(-1,-2)) }
-        shutter = button("Capture photo") { capturePhoto() }.apply { isEnabled = false }
+        shutter = button("Capture photo") { capturePhoto() }.apply { isEnabled = false; backgroundTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(Color.rgb(57,76,66),Color.rgb(23,104,62))) }
         root.addView(shutter, LinearLayout.LayoutParams(-1,-2))
         videoModeButton = button("Switch to video mode") {
             if (!photoBusy && videoJob == null) {

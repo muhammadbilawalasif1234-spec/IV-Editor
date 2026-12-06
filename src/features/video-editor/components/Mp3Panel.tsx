@@ -27,4 +27,4 @@ export function Mp3Panel({durationMs,disabled,onOriginal,onPreview,onExport}:Pro
     <Text style={styles.hint}>Saved to Music/IVEditor. The original video remains unchanged.</Text>
   </View>;
 }
-const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#20242c',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:15},hint:{color:'#b9c1ce',fontSize:12},row:{flexDirection:'row',flexWrap:'wrap',gap:6},button:{paddingHorizontal:10,paddingVertical:10,minHeight:44,justifyContent:'center',borderRadius:6,backgroundColor:'#414958'},buttonText:{color:'#fff',fontWeight:'600',fontSize:13},selected:{borderWidth:2,borderColor:'#f9c74f'},disabled:{opacity:.45}});
+const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#172620',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:15},hint:{color:'#B3C6BB',fontSize:12},row:{flexDirection:'row',flexWrap:'wrap',gap:6},button:{paddingHorizontal:10,paddingVertical:10,minHeight:44,justifyContent:'center',borderRadius:6,backgroundColor:'#30483C'},buttonText:{color:'#fff',fontWeight:'600',fontSize:13},selected:{borderWidth:2,borderColor:'#A7F3C9'},disabled:{opacity:.45}});
