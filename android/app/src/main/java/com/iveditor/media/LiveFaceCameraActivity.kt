@@ -38,7 +38,8 @@ import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
 
-/** Native preview and filtered still capture. No video recording or network requests. */
+/** Native preview, filtered still capture and short filtered video recording. */
+@androidx.media3.common.util.UnstableApi
 class LiveFaceCameraActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
     private lateinit var overlay: LiveFaceOverlay
@@ -47,9 +48,20 @@ class LiveFaceCameraActivity : ComponentActivity() {
     private lateinit var switchCamera: Button
     private lateinit var shutter: Button
     private var photoBusy = false
+    private var videoMode = false
+    private var videoJob: ArVideoRecording? = null
+    private lateinit var videoModeButton: Button
+    private lateinit var recordButton: Button
+    private lateinit var cancelVideoButton: Button
+    private lateinit var videoStatus: TextView
+    private lateinit var controlsArea: View
+    private var recordAudio = true
+    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!isFinishing && !isDestroyed) Toast.makeText(this, if (granted) "Microphone granted. Tap Record video again." else "Microphone denied. Turn off Record audio for silent video.", Toast.LENGTH_LONG).show()
+    }
     private var photoDialog: AlertDialog? = null
     private val storagePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!isFinishing && !isDestroyed) Toast.makeText(this, if (granted) "Storage granted. Tap Capture photo again." else "Storage permission is required to save photos on Android 7–9.", Toast.LENGTH_LONG).show()
+        if (!isFinishing && !isDestroyed) Toast.makeText(this, if (granted) "Storage granted. Tap capture or record again." else "Storage permission is required to save media on Android 7–9.", Toast.LENGTH_LONG).show()
     }
     private var controller: LifecycleCameraController? = null
     private var detector: FaceDetector? = null
@@ -91,7 +103,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
         header.addView(button("Back") { finish() })
         header.addView(text("Live AR camera", 20f).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
         switchCamera = button("Flip") {
-            if (!photoBusy && hasFront && hasRear) { front = !front; stopCamera(); startCamera() }
+            if (!photoBusy && videoJob == null && hasFront && hasRear) { front = !front; stopCamera(); startCamera() }
         }.apply { isEnabled = false; contentDescription = "Switch front or rear camera" }
         header.addView(switchCamera)
         root.addView(header, LinearLayout.LayoutParams(-1, -2))
@@ -190,6 +202,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
         makeupPanel.addView(text("Decorative color overlays; not skin smoothing.",12f))
         controls.addView(makeupPanel)
         controls.addView(text("On-device AR • Photos use preview resolution.", 12f))
+        controls.addView(toggle("Record audio (video)", recordAudio) { recordAudio = it })
         action = button("Enable camera") { requestOrRetry() }
         controls.addView(action, LinearLayout.LayoutParams(-1, -2))
         val controlsScroll = object : ScrollView(this) {
@@ -202,6 +215,26 @@ class LiveFaceCameraActivity : ComponentActivity() {
         }.apply { isFillViewport = false; addView(controls, FrameLayout.LayoutParams(-1,-2)) }
         shutter = button("Capture photo") { capturePhoto() }.apply { isEnabled = false }
         root.addView(shutter, LinearLayout.LayoutParams(-1,-2))
+        videoModeButton = button("Switch to video mode") {
+            if (!photoBusy && videoJob == null) {
+                videoMode = !videoMode
+                stopCamera(); if (allowed()) startCamera() else showPermission()
+            }
+        }
+        root.addView(videoModeButton,LinearLayout.LayoutParams(-1,-2))
+        videoStatus = text("Record 1–5s. Effects rendered after Stop.",13f).apply { gravity=Gravity.CENTER; visibility=View.GONE }
+        root.addView(videoStatus,LinearLayout.LayoutParams(-1,-2))
+        val recordingRow = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        recordButton = button("Record video") {
+            val job=videoJob
+            if(job!=null) { job.stop(); refreshShutter() } else captureVideo()
+        }.apply { isEnabled=false }
+        cancelVideoButton=button("Cancel video") { videoJob?.cancel(); refreshShutter() }.apply { isEnabled=false }
+        recordingRow.addView(recordButton,LinearLayout.LayoutParams(0,-2,1f))
+        recordingRow.addView(cancelVideoButton,LinearLayout.LayoutParams(0,-2,1f))
+        root.addView(recordingRow,LinearLayout.LayoutParams(-1,-2))
+        controlsArea=controlsScroll
+        refreshShutter()
         root.addView(controlsScroll, LinearLayout.LayoutParams(-1, -2))
         preview.previewStreamState.observe(this) { refreshShutter() }
         setContentView(root)
@@ -219,6 +252,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
     }
     override fun onStop() {
         photoDialog?.dismiss(); photoDialog = null
+        videoJob?.cancel()
         stopCamera()
         super.onStop()
     }
@@ -240,6 +274,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
         action.text = if (permissionAsked && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) "Open app settings" else "Grant camera permission"
     }
     private fun requestOrRetry() {
+        if (videoJob != null || photoBusy) return
         if (allowed()) { stopCamera(); startCamera(); return }
         if (permissionAsked && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
             try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
@@ -267,7 +302,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
                     if (front && !hasFront) front = false
                     if (!front && !hasRear) front = true
                     camera.cameraSelector = selector()
-                    camera.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
+                    camera.setEnabledUseCases(CameraController.IMAGE_ANALYSIS or (if(videoMode) CameraController.VIDEO_CAPTURE else 0))
                     camera.setImageAnalysisBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     val engine = FaceDetection.getClient(FaceDetectorOptions.Builder()
                         .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
@@ -298,7 +333,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
                     })
                     preview.controller = camera
                     camera.bindToLifecycle(this)
-                    switchCamera.isEnabled = !photoBusy && hasFront && hasRear
+                    switchCamera.isEnabled = !photoBusy && videoJob == null && hasFront && hasRear
                     refreshShutter()
                     status.text = "Waiting for face detection…"
                     overlay.postDelayed(stale, 1000)
@@ -329,11 +364,30 @@ class LiveFaceCameraActivity : ComponentActivity() {
     }
     private fun refreshShutter() {
         if (!::shutter.isInitialized) return
-        shutter.isEnabled = !photoBusy && controller != null && allowed() && preview.previewStreamState.value == PreviewView.StreamState.STREAMING
+        val ready=controller != null && allowed() && preview.previewStreamState.value == PreviewView.StreamState.STREAMING
+        val job=videoJob
+        shutter.isEnabled = !videoMode && !photoBusy && job==null && ready
+        shutter.visibility = if(videoMode) View.GONE else View.VISIBLE
         shutter.text = if (photoBusy) "Saving photo…" else "Capture photo"
+        if (!::recordButton.isInitialized || !::controlsArea.isInitialized) return
+        videoModeButton.text=if(videoMode) "Switch to photo mode" else "Switch to video mode"
+        videoModeButton.isEnabled=!photoBusy && job==null
+        recordButton.visibility=if(videoMode) View.VISIBLE else View.GONE
+        cancelVideoButton.visibility=if(videoMode) View.VISIBLE else View.GONE
+        videoStatus.visibility=if(videoMode) View.VISIBLE else View.GONE
+        recordButton.text=if(job==null) "Record video" else if(job.canStop) "Stop recording" else "Processing…"
+        recordButton.isEnabled=videoMode && !photoBusy && (if(job==null) ready else job.canStop)
+        cancelVideoButton.isEnabled=job?.canCancel==true
+        switchCamera.isEnabled=job==null && !photoBusy && controller!=null && hasFront && hasRear
+        fun setTree(view:View, enabled:Boolean) {
+            view.isEnabled=enabled
+            if(view is android.view.ViewGroup) for(i in 0 until view.childCount) setTree(view.getChildAt(i),enabled)
+        }
+        setTree(controlsArea,job==null)
+        if(job==null) videoStatus.text="Record 1–5s. Effects rendered after Stop."
     }
     private fun capturePhoto() {
-        if (photoBusy || controller == null || !allowed() || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
+        if (videoMode || videoJob != null || photoBusy || controller == null || !allowed() || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
         if (Build.VERSION.SDK_INT < 29 && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE); return
         }
@@ -372,6 +426,40 @@ class LiveFaceCameraActivity : ComponentActivity() {
                 }
             } finally { bitmap.recycle() }
         },"IVArPhotoCapture").start()
+    }
+    private fun captureVideo() {
+        val camera=controller ?: return
+        if(!videoMode || videoJob!=null || photoBusy || !allowed() || preview.previewStreamState.value!=PreviewView.StreamState.STREAMING) return
+        if(Build.VERSION.SDK_INT<29 && ContextCompat.checkSelfPermission(this,Manifest.permission.WRITE_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED) {
+            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE); return
+        }
+        if(recordAudio && ContextCompat.checkSelfPermission(this,Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO); return
+        }
+        val effects=ArPhotoCapture.Effects(overlay.filter,overlay.makeupStrength,overlay.makeupTone,overlay.showBlush,overlay.showLipTint)
+        val job=ArVideoRecording(applicationContext,camera,effects,recordAudio,
+            status={ message ->
+                if(!isFinishing && !isDestroyed) { refreshShutter(); videoStatus.text=message }
+            }, done={ json,error ->
+                videoJob=null
+                if(!isFinishing && !isDestroyed) {
+                    refreshShutter()
+                    if(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        if(json!=null) {
+                            photoDialog=AlertDialog.Builder(this).setTitle("Video saved")
+                                .setMessage("Movies/IVEditor • AR effects embedded in MP4.")
+                                .setPositiveButton("Open in editor") { _,_ ->
+                                    setResult(Activity.RESULT_OK,Intent().putExtra(PHOTO_RESULT,json)); finish()
+                                }.setNegativeButton("Continue camera",null).show()
+                        } else if(error!=null) {
+                            Log.w(TAG,"AR video: $error")
+                            Toast.makeText(this,error,Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            })
+        videoJob=job; refreshShutter(); videoStatus.text="Starting recording…"
+        job.start(); refreshShutter()
     }
     companion object { const val PHOTO_RESULT = "com.iveditor.AR_PHOTO_RESULT"; private const val TAG = "IVLiveCamera"; private const val MAKEUP_PANEL_ID = 0x00495353 }
 }
