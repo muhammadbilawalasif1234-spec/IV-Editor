@@ -5,6 +5,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { PrimaryButton, useTheme } from '../../app-kit';
 import { pickMedia } from '../../features/media-picker/pickMedia';
 import NativeIVVideoProcessor from '../../core/native/specs/NativeIVVideoProcessor';
+import { parseArPhotoResult } from '../../features/media-picker/arPhotoResult';
 import type { MediaKind } from '../../core/media/types';
 import type { RootStackParamList } from '../navigation/types';
 
@@ -23,7 +24,8 @@ export function HomeScreen({ navigation }: Props) {
       if (!NativeIVVideoProcessor || typeof NativeIVVideoProcessor.openLiveCamera !== 'function') {
         throw new Error('Live camera requires the updated Android native build.');
       }
-      await NativeIVVideoProcessor.openLiveCamera();
+      const asset = parseArPhotoResult(await NativeIVVideoProcessor.openLiveCamera());
+      if (asset) navigation.navigate('PhotoEditor', { asset });
     } catch (error) {
       Alert.alert('Camera unavailable', error instanceof Error ? error.message : 'Unable to open live camera.');
     } finally {

@@ -1,6 +1,10 @@
 package com.iveditor.media
 
 import android.Manifest
+import android.app.AlertDialog
+import android.app.Activity
+import android.os.Build
+import android.widget.Toast
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -34,13 +38,19 @@ import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
 
-/** A self-contained native preview. No frame recording, network requests or face recognition. */
+/** Native preview and filtered still capture. No video recording or network requests. */
 class LiveFaceCameraActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
     private lateinit var overlay: LiveFaceOverlay
     private lateinit var status: TextView
     private lateinit var action: Button
     private lateinit var switchCamera: Button
+    private lateinit var shutter: Button
+    private var photoBusy = false
+    private var photoDialog: AlertDialog? = null
+    private val storagePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!isFinishing && !isDestroyed) Toast.makeText(this, if (granted) "Storage granted. Tap Capture photo again." else "Storage permission is required to save photos on Android 7–9.", Toast.LENGTH_LONG).show()
+    }
     private var controller: LifecycleCameraController? = null
     private var detector: FaceDetector? = null
     private var front = true
@@ -81,7 +91,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
         header.addView(button("Back") { finish() })
         header.addView(text("Live AR camera", 20f).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
         switchCamera = button("Flip") {
-            if (hasFront && hasRear) { front = !front; stopCamera(); startCamera() }
+            if (!photoBusy && hasFront && hasRear) { front = !front; stopCamera(); startCamera() }
         }.apply { isEnabled = false; contentDescription = "Switch front or rear camera" }
         header.addView(switchCamera)
         root.addView(header, LinearLayout.LayoutParams(-1, -2))
@@ -179,7 +189,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
         makeupPanel.addView(toneRow);refreshTones()
         makeupPanel.addView(text("Decorative color overlays; not skin smoothing.",12f))
         controls.addView(makeupPanel)
-        controls.addView(text("On-device AR • Preview only; no photos or videos saved.", 12f))
+        controls.addView(text("On-device AR • Photos use preview resolution.", 12f))
         action = button("Enable camera") { requestOrRetry() }
         controls.addView(action, LinearLayout.LayoutParams(-1, -2))
         val controlsScroll = object : ScrollView(this) {
@@ -190,7 +200,10 @@ class LiveFaceCameraActivity : ComponentActivity() {
                 super.onMeasure(widthMeasureSpec,View.MeasureSpec.makeMeasureSpec(cap,View.MeasureSpec.AT_MOST))
             }
         }.apply { isFillViewport = false; addView(controls, FrameLayout.LayoutParams(-1,-2)) }
+        shutter = button("Capture photo") { capturePhoto() }.apply { isEnabled = false }
+        root.addView(shutter, LinearLayout.LayoutParams(-1,-2))
         root.addView(controlsScroll, LinearLayout.LayoutParams(-1, -2))
+        preview.previewStreamState.observe(this) { refreshShutter() }
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -205,6 +218,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
         if (allowed()) startCamera() else showPermission()
     }
     override fun onStop() {
+        photoDialog?.dismiss(); photoDialog = null
         stopCamera()
         super.onStop()
     }
@@ -220,7 +234,7 @@ class LiveFaceCameraActivity : ComponentActivity() {
     }
 
     private fun showPermission() {
-        overlay.clear(); switchCamera.isEnabled = false
+        overlay.clear(); switchCamera.isEnabled = false; refreshShutter()
         status.text = "Camera permission is required for live detection."
         action.visibility = View.VISIBLE
         action.text = if (permissionAsked && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) "Open app settings" else "Grant camera permission"
@@ -284,7 +298,8 @@ class LiveFaceCameraActivity : ComponentActivity() {
                     })
                     preview.controller = camera
                     camera.bindToLifecycle(this)
-                    switchCamera.isEnabled = hasFront && hasRear
+                    switchCamera.isEnabled = !photoBusy && hasFront && hasRear
+                    refreshShutter()
                     status.text = "Waiting for face detection…"
                     overlay.postDelayed(stale, 1000)
                 } catch (e: Exception) { fail(token, e) }
@@ -306,10 +321,57 @@ class LiveFaceCameraActivity : ComponentActivity() {
         overlay.removeCallbacks(stale); overlay.clear()
         switchCamera.isEnabled = false
         val camera = controller; controller = null
+        refreshShutter()
         runCatching { camera?.clearImageAnalysisAnalyzer() }
         runCatching { preview.controller = null }
         runCatching { camera?.unbind() }
         runCatching { detector?.close() }; detector = null
     }
-    companion object { private const val TAG = "IVLiveCamera"; private const val MAKEUP_PANEL_ID = 0x00495353 }
+    private fun refreshShutter() {
+        if (!::shutter.isInitialized) return
+        shutter.isEnabled = !photoBusy && controller != null && allowed() && preview.previewStreamState.value == PreviewView.StreamState.STREAMING
+        shutter.text = if (photoBusy) "Saving photo…" else "Capture photo"
+    }
+    private fun capturePhoto() {
+        if (photoBusy || controller == null || !allowed() || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) return
+        if (Build.VERSION.SDK_INT < 29 && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE); return
+        }
+        val settings = ArPhotoCapture.Effects(overlay.filter,overlay.makeupStrength,overlay.makeupTone,overlay.showBlush,overlay.showLipTint)
+        val bitmap = try { preview.bitmap } catch (e: Exception) { Log.e(TAG,"Capture failed",e); null }
+        if (bitmap == null) { Toast.makeText(this,"Camera frame unavailable. Try again.",Toast.LENGTH_SHORT).show(); return }
+        photoBusy = true; switchCamera.isEnabled = false; refreshShutter()
+        val appContext = applicationContext
+        Thread({
+            try {
+                val saved = ArPhotoCapture.save(appContext,bitmap,settings)
+                executor.execute {
+                    photoBusy = false; refreshShutter(); switchCamera.isEnabled = controller != null && hasFront && hasRear
+                    if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@execute
+                    photoDialog = AlertDialog.Builder(this)
+                        .setTitle("Photo saved")
+                        .setMessage("Pictures/IVEditor • ${saved.width} × ${saved.height}\n${saved.faces} faces with effects applied. Debug guides are excluded.")
+                        .setPositiveButton("Open in editor") { _, _ ->
+                            setResult(Activity.RESULT_OK,Intent().putExtra(PHOTO_RESULT,saved.json())); finish()
+                        }
+                        .setNegativeButton("Continue camera",null).show()
+                }
+            } catch (e: Exception) {
+                Log.e(TAG,"AR photo capture failed",e)
+                executor.execute {
+                    photoBusy = false; refreshShutter(); switchCamera.isEnabled = controller != null && hasFront && hasRear
+                    if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+                        Toast.makeText(this,e.message ?: "Unable to save photo.",Toast.LENGTH_LONG).show()
+                }
+            } catch (e: LinkageError) {
+                Log.e(TAG,"AR photo model unavailable",e)
+                executor.execute {
+                    photoBusy = false; refreshShutter(); switchCamera.isEnabled = controller != null && hasFront && hasRear
+                    if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+                        Toast.makeText(this,"Face detection unavailable.",Toast.LENGTH_LONG).show()
+                }
+            } finally { bitmap.recycle() }
+        },"IVArPhotoCapture").start()
+    }
+    companion object { const val PHOTO_RESULT = "com.iveditor.AR_PHOTO_RESULT"; private const val TAG = "IVLiveCamera"; private const val MAKEUP_PANEL_ID = 0x00495353 }
 }

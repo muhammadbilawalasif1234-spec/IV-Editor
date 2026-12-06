@@ -65,10 +65,23 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
         @Volatile var aiProgress = 0.0
     }
     private var active: Job? = null
+    private val cameraRequest = 41727
+    private var cameraResult: Promise? = null
     private val audioRequest = 41726
     private var audioPicker: Promise? = null
     private val audioListener = object : BaseActivityEventListener() {
         override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+            if (requestCode == cameraRequest) {
+                val pending = cameraResult ?: return
+                cameraResult = null
+                if (resultCode != Activity.RESULT_OK) pending.resolve("")
+                else {
+                    val photo = data?.getStringExtra(LiveFaceCameraActivity.PHOTO_RESULT)
+                    if (photo.isNullOrBlank()) pending.reject("E_CAMERA_RESULT","No captured photo returned.")
+                    else pending.resolve(photo)
+                }
+                return
+            }
             if (requestCode != audioRequest) return
             val promise = audioPicker ?: return
             audioPicker = null
@@ -102,14 +115,15 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
                 promise.reject("E_CAMERA_ACTIVITY", "Open IVEditor before launching the camera.")
                 return@post
             }
-            if (active != null || audioPicker != null) {
+            if (active != null || audioPicker != null || cameraResult != null) {
                 promise.reject("E_BUSY", "Finish the active media operation first.")
                 return@post
             }
             try {
-                activity.startActivity(Intent(activity, LiveFaceCameraActivity::class.java))
-                promise.resolve(true)
+                cameraResult = promise
+                activity.startActivityForResult(Intent(activity, LiveFaceCameraActivity::class.java), cameraRequest)
             } catch (e: Exception) {
+                cameraResult = null
                 promise.reject("E_CAMERA_LAUNCH", e.message ?: "Unable to open camera.", e)
             }
         }
@@ -117,7 +131,7 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
 
     override fun pickAudio(promise: Promise) {
         main.post {
-            if (active != null || audioPicker != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
+            if (active != null || audioPicker != null || cameraResult != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
             val activity = context.currentActivity
             if (activity == null) { promise.reject("E_ACTIVITY", "Open the editor before selecting audio."); return@post }
             audioPicker = promise
@@ -390,7 +404,7 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
 
     override fun mp3ToMusic(uri: String, startMs: Double, endMs: Double, bitrate: Double, channels: Double, promise: Promise) {
         main.post {
-            if (active != null || audioPicker != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
+            if (active != null || audioPicker != null || cameraResult != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
             if (!Process.is64Bit()) { promise.reject("E_ABI", "MP3 encoding requires a supported 64-bit Android device in this build."); return@post }
             if (!validTime(startMs) || !validTime(endMs) || endMs <= startMs ||
                 bitrate !in listOf(128.0, 192.0, 256.0, 320.0) || channels !in listOf(1.0, 2.0)) {
@@ -460,7 +474,7 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
 
     override fun aiVideoToGallery(uri: String, startMs: Double, endMs: Double, promise: Promise) {
         main.post {
-            if (active != null || audioPicker != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
+            if (active != null || audioPicker != null || cameraResult != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
             if (!validTime(startMs) || !validTime(endMs) || endMs-startMs !in 1000.0..3000.0 || (endMs-startMs)%100.0 != 0.0) {
                 promise.reject("E_RANGE", "Select a 1–3 second AI video segment in 100 ms steps."); return@post
             }
@@ -523,7 +537,7 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
 
     override fun faceBlurToGallery(uri: String, startMs: Double, endMs: Double, strength: Double, padding: Double, cover: Boolean, coverEmpty: Boolean, promise: Promise) {
         main.post {
-            if (active != null || audioPicker != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
+            if (active != null || audioPicker != null || cameraResult != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
             if (!validTime(startMs) || !validTime(endMs) || endMs-startMs !in 1000.0..5000.0 || (endMs-startMs)%100.0 != 0.0) {
                 promise.reject("E_RANGE", "Select a 1–5 second face blur segment in 100 ms steps."); return@post
             }
@@ -590,7 +604,7 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
 
     override fun objectBlurToGallery(uri: String, startMs: Double, endMs: Double, strength: Double, padding: Double, cover: Boolean, coverEmpty: Boolean, category: String, confidence: Double, promise: Promise) {
         main.post {
-            if (active != null || audioPicker != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
+            if (active != null || audioPicker != null || cameraResult != null) { promise.reject("E_BUSY", "Another operation is active."); return@post }
             if (!validTime(startMs) || !validTime(endMs) || endMs-startMs !in 1000.0..5000.0 || (endMs-startMs)%100.0 != 0.0) {
                 promise.reject("E_RANGE", "Select a 1–5 second object blur segment in 100 ms steps."); return@post
             }
@@ -768,6 +782,8 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
     override fun invalidate() {
         context.removeActivityEventListener(audioListener)
         main.post {
+            cameraResult?.reject("E_CANCELLED", "React Native instance closed.")
+            cameraResult = null
             audioPicker?.reject("E_CANCELLED", "React Native instance closed.")
             audioPicker = null
             val job = active
