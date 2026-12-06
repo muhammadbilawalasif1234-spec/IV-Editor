@@ -36,7 +36,7 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
     }
     private val executor = Executors.newSingleThreadExecutor()
     private val root = File(context.cacheDir, "iv-photo-sessions")
-    private data class Session(val dir: File, val original: File, val previews: MutableList<File> = mutableListOf(), val drafts: MutableList<File> = mutableListOf())
+    private data class Session(val dir: File, val original: File, val previews: MutableList<File> = mutableListOf(), val drafts: MutableList<File> = mutableListOf(), val checkpoint: AiPhotoCheckpoint = AiPhotoCheckpoint(dir))
     private val sessions = mutableMapOf<String, Session>()
     override fun getName() = NAME
 
@@ -217,12 +217,25 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
             throw IllegalStateException("AI runtime could not load. Check Android logs (IVAiBackground).",e)
         } finally { background?.recycle() }
     }
+    private fun isOpaque(bitmap: Bitmap): Boolean {
+        if (!bitmap.hasAlpha()) return true
+        val row=IntArray(bitmap.width)
+        for(y in 0 until bitmap.height) {
+            bitmap.getPixels(row,0,bitmap.width,0,y,bitmap.width,1)
+            if(row.any { (it ushr 24) != 255 }) return false
+        }
+        return true
+    }
     private fun render(s: Session, operationsJson: String): Bitmap {
         val operations = JSONArray(operationsJson)
         require(operations.length() <= 40) { "Maximum 40 operations per session." }
-        var bitmap = decode(s.original)
+        val keys = List(operations.length()) { operations.getJSONObject(it).toString() }
+        val started = android.os.SystemClock.elapsedRealtime()
+        val cached = s.checkpoint.restore(keys) { decode(it) }
+        val first = cached?.first ?: 0
+        var bitmap = cached?.second ?: decode(s.original)
         try {
-            for (i in 0 until operations.length()) {
+            for (i in first until operations.length()) {
                 val op = operations.getJSONObject(i)
                 val next = when (op.getString("type")) {
                     "rotate" -> {
@@ -271,7 +284,14 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
                     else -> error("Unsupported image operation.")
                 }
                 if (next !== bitmap) { bitmap.recycle(); bitmap = next }
+                // Only store expensive AI boundaries, never ordinary edits or drafts.
+                // PNG round trips can alter translucent RGB through premultiplication;
+                // bypass those outputs to preserve the existing alpha pipeline exactly.
+                if (op.getString("type") in setOf("aiUpscale", "aiBackground", "aiObjectRemoval") && isOpaque(bitmap)) {
+                    s.checkpoint.store(keys.subList(0,i+1)) { encode(bitmap,"png",100,it) }
+                }
             }
+            android.util.Log.d("IVPerformance", "Photo render: ${operations.length()} ops, $first cached, ${android.os.SystemClock.elapsedRealtime()-started} ms")
             return bitmap
         } catch (e: Throwable) { bitmap.recycle(); throw e }
     }
