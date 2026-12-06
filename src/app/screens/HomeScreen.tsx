@@ -32,10 +32,11 @@ export function HomeScreen({ navigation }: Props) {
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background, padding: spacing.xl }]}>
       <Text style={[styles.title, { color: colors.textPrimary }]}>Create a project</Text>
-      <Text style={{ color: colors.textSecondary }}>Phase 1: import and preview original media.</Text>
+      <Text style={{ color: colors.textSecondary }}>Import media or generate a new video.</Text>
       <View style={{ gap: spacing.md }}>
         <PrimaryButton title="Open photo" onPress={() => { void open('photo'); }} loading={busy === 'photo'} disabled={busy !== null} />
         <PrimaryButton title="Open video" onPress={() => { void open('video'); }} loading={busy === 'video'} disabled={busy !== null} />
+        {__DEV__ && <PrimaryButton title="Generate AI video" onPress={() => navigation.navigate('AiVideoGeneration')} disabled={busy !== null} />}
       </View>
     </SafeAreaView>
   );

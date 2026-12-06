@@ -7,6 +7,8 @@ import { PhotoEditorScreen } from '../../features/photo-editor/PhotoEditorScreen
 import { VideoEditorScreen } from '../../features/video-editor/VideoEditorScreen';
 import type { RootStackParamList } from './types';
 
+import { AiVideoGenerationScreen } from '../../features/ai-video/AiVideoGenerationScreen';
+
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export function RootNavigator() {
@@ -19,6 +21,7 @@ export function RootNavigator() {
     } }}>
       <Stack.Navigator>
         <Stack.Screen name="Home" component={HomeScreen} options={{ title: 'I&V Editor' }} />
+        <Stack.Screen name="AiVideoGeneration" component={AiVideoGenerationScreen} options={{ title: 'AI Video Generation' }} />
         <Stack.Screen name="PhotoEditor" component={PhotoEditorScreen} options={{ title: 'Photo preview' }} />
         <Stack.Screen name="VideoEditor" component={VideoEditorScreen} options={{ title: 'Video preview' }} />
       </Stack.Navigator>

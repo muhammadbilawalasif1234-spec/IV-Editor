@@ -638,6 +638,56 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
         }
     }
 
+    // Development-only USB reverse tunnel; no provider credentials enter Android.
+    override fun saveGeneratedVideo(jobId: String, token: String, promise: Promise) {
+        if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+            promise.reject("E_GENERATED", "AI generation is available only in debug builds."); return
+        }
+        if (!jobId.matches(Regex("[a-f0-9-]{36}")) || !token.matches(Regex("[a-f0-9]{64}"))) {
+            promise.reject("E_GENERATED", "Invalid generation session."); return
+        }
+        Thread({
+            var temp: File? = null
+            var connection: java.net.HttpURLConnection? = null
+            try {
+                val file = File.createTempFile("generated_", ".mp4", context.cacheDir)
+                temp = file
+                val conn = java.net.URL("http://127.0.0.1:8787/jobs/$jobId/video").openConnection() as java.net.HttpURLConnection
+                connection = conn
+                conn.instanceFollowRedirects = false
+                conn.connectTimeout = 15000
+                conn.readTimeout = 30000
+                conn.setRequestProperty("Authorization", "Bearer $token")
+                require(conn.responseCode == 200) { "Download failed (HTTP ${conn.responseCode})." }
+                require(conn.contentType?.substringBefore(';') == "video/mp4") { "Expected MP4 video." }
+                val limit = 64L * 1024 * 1024
+                val expected = conn.contentLengthLong
+                require(expected in 1..limit) { "Invalid video size." }
+                conn.inputStream.use { input -> file.outputStream().use { output ->
+                    val buffer = ByteArray(65536)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        total += n
+                        require(total <= limit) { "Video exceeds download limit." }
+                        output.write(buffer, 0, n)
+                    }
+                    require(total == expected) { "Incomplete video download." }
+                } }
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(file.absolutePath)
+                    require(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes") { "Downloaded file has no video track." }
+                    require((retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) > 0L) { "Invalid video duration." }
+                } finally { retriever.release() }
+                promise.resolve(publish(file))
+            } catch (e: Exception) {
+                promise.reject("E_GENERATED", e.message ?: "Could not save generated video.", e)
+            } finally { connection?.disconnect(); temp?.delete() }
+        }, "IVGeneratedVideo").start()
+    }
+
     private fun finishMp3Failure(job: Job, code: String, message: String) {
         if (active !== job) return
         active = null

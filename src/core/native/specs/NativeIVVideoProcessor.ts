@@ -14,6 +14,7 @@ export interface Spec extends TurboModule {
   aiVideoToGallery(uri: string, startMs: number, endMs: number): Promise<string>;
   faceBlurToGallery(uri: string, startMs: number, endMs: number, strength: number, padding: number, cover: boolean, coverEmpty: boolean): Promise<string>;
   objectBlurToGallery(uri: string, startMs: number, endMs: number, strength: number, padding: number, cover: boolean, coverEmpty: boolean, category: string, confidence: number): Promise<string>;
+  saveGeneratedVideo(jobId: string, token: string): Promise<string>;
   getExportProgress(): Promise<number>;
   cancelExport(): Promise<boolean>;
 }
