@@ -13,7 +13,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.face.FaceLandmark
 import org.json.JSONObject
@@ -38,7 +37,7 @@ internal object ArPhotoCapture {
         try {
             var applied = 0
             if (settings.enabled) {
-                val detector = FaceDetection.getClient(FaceDetectorOptions.Builder()
+                val detector = FaceModelAvailability.createAvailableDetector(context, FaceDetectorOptions.Builder()
                     .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
                     .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).build())
                 try {

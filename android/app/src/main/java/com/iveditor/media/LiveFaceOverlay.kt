@@ -43,7 +43,7 @@ internal class LiveFaceOverlay(context: Context) : View(context) {
     var showEyeGuide = true
         set(value) { field = value; invalidate() }
 
-    fun update(faces: List<Face>) {
+    fun update(faces: List<Face>): Int {
         snapshots = faces.map { face ->
             val r = face.boundingBox
             fun point(type: Int) = face.getLandmark(type)?.position?.let { LiveFaceGeometry.Point(it.x, it.y) }
@@ -53,8 +53,9 @@ internal class LiveFaceOverlay(context: Context) : View(context) {
                 point(FaceLandmark.LEFT_CHEEK), point(FaceLandmark.RIGHT_CHEEK),
                 point(FaceLandmark.MOUTH_LEFT), point(FaceLandmark.MOUTH_RIGHT), point(FaceLandmark.MOUTH_BOTTOM))
         }
+        val landmarkTrackedCount = snapshots.count { ArFilterGeometry.pose(it.eyes, width, height) != null }
         val valid = snapshots.mapNotNull { face ->
-            ArFilterGeometry.pose(face.eyes, width, height)?.let { face to it }
+            ArFilterGeometry.previewPose(face.eyes, face.box, width, height)?.let { face to it }
         }
         val candidates = valid.map { (face, pose) -> face.id to pose }
         makeupLayouts = valid.map { (face, pose) ->
@@ -64,6 +65,7 @@ internal class LiveFaceOverlay(context: Context) : View(context) {
         arTracking = if (smoothTracking) tracking else emptyMap()
         arPoses = poses
         invalidate()
+        return landmarkTrackedCount
     }
     fun clear() { snapshots = emptyList(); arTracking = emptyMap(); arPoses = emptyList(); makeupLayouts = emptyList(); invalidate() }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

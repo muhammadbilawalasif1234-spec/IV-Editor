@@ -6,8 +6,8 @@ import {blankMask,maskGrid,maskRuns,paintSegment,objectRemovalOperation,type Poi
 import type {ImageResult} from '../services/ImageProcessor';
 import type {Size} from '../domain/photoOperations';
 
-type Props={image:ImageResult;onCancel:()=>void;onApply:(op:ObjectRemovalOperation)=>void};
-export function ObjectRemovalModal({image,onCancel,onApply}:Props){
+type Props={image:ImageResult;preparationNotice?:React.ReactNode;onCancel:()=>void;onApply:(op:ObjectRemovalOperation)=>void};
+export function ObjectRemovalModal({image,preparationNotice,onCancel,onApply}:Props){
   const grid=useMemo(()=>maskGrid(image),[image]);
   const [viewport,setViewport]=useState<Size>({width:0,height:0});
   const [mask,setMask]=useState(()=>blankMask(image));const current=useRef(mask);
@@ -44,6 +44,7 @@ export function ObjectRemovalModal({image,onCancel,onApply}:Props){
   return <Modal visible animationType="fade" onRequestClose={onCancel} presentationStyle="fullScreen">
     <SafeAreaProvider><SafeAreaView style={styles.root} edges={['top','bottom','left','right']}>
       <View style={styles.row}><Button color="#17683E" title="Cancel" onPress={onCancel}/><Text style={styles.title}>AI Object Removal</Text><Button color="#17683E" title="Clear" disabled={drawing||!count} onPress={()=>{checkpoint();update(blankMask(image));setError('');}}/></View>
+      {preparationNotice}
       <Text style={styles.text}>Brush over the unwanted object and its shadow. Red areas will be reconstructed.</Text>
       <View style={styles.viewport} onLayout={e=>{drag.current=null;setDrawing(false);setViewport(e.nativeEvent.layout);}}>
         {frame.width>0&&frame.height>0&&<View style={{position:'absolute',left:frame.x,top:frame.y,width:frame.width,height:frame.height,overflow:'hidden'}}>
@@ -58,7 +59,7 @@ export function ObjectRemovalModal({image,onCancel,onApply}:Props){
       <View style={styles.row}>{[2,4,7].map((r,i)=><Button color="#17683E" key={r} title={['Small','Medium','Large'][i]+(r===radius?' ✓':'')} disabled={drawing} onPress={()=>setRadius(r)}/>)}</View>
       {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <Button color="#17683E" title="Remove selected object (AI)" disabled={!ready||drawing||!count||count>mask.length*.85} onPress={apply}/>
-      <Text style={styles.text}>AI processing is offline. Leave surrounding context unselected.</Text>
+      <Text style={styles.text}>AI processing runs offline after model setup. Leave surrounding context unselected.</Text>
     </SafeAreaView></SafeAreaProvider>
   </Modal>;
 }

@@ -1,0 +1,36 @@
+// Apply at the END of app/build.gradle. No secret is stored in this file.
+def ivSigning = ['IV_UPLOAD_STORE_FILE', 'IV_UPLOAD_STORE_PASSWORD', 'IV_UPLOAD_KEY_ALIAS', 'IV_UPLOAD_KEY_PASSWORD'].collectEntries { name -> [(name): System.getenv(name)] }
+def ivHasSigning = ivSigning.values().every { it != null && !it.trim().isEmpty() }
+if (!ivHasSigning && ivSigning.values().any { it != null && !it.trim().isEmpty() }) {
+    throw new GradleException('Incomplete IVEditor upload signing environment. Set all four IV_UPLOAD variables or unset all four for debug builds.')
+}
+android {
+    signingConfigs {
+        ivUpload {
+            if (ivHasSigning) {
+                storeFile file(ivSigning['IV_UPLOAD_STORE_FILE'])
+                storePassword ivSigning['IV_UPLOAD_STORE_PASSWORD']
+                keyAlias ivSigning['IV_UPLOAD_KEY_ALIAS']
+                keyPassword ivSigning['IV_UPLOAD_KEY_PASSWORD']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // Explicitly override the React Native template's debug signing.
+            signingConfig signingConfigs.ivUpload
+            manifestPlaceholders['usesCleartextTraffic'] = 'false'
+            debuggable false
+        }
+    }
+}
+// Explicit gate, even if a build tool would otherwise emit unsigned artifacts.
+tasks.configureEach { task ->
+    if (task.name in ['preReleaseBuild','validateSigningRelease','packageRelease','bundleRelease','assembleRelease']) {
+        task.doFirst {
+            if (!ivHasSigning) throw new GradleException('Release signing requires all four IV_UPLOAD environment variables. See PHASE-6.4.md.')
+            if (!file(ivSigning['IV_UPLOAD_STORE_FILE']).isFile()) throw new GradleException('Upload keystore not found.')
+            if (ivSigning['IV_UPLOAD_KEY_ALIAS'].equalsIgnoreCase('androiddebugkey') || file(ivSigning['IV_UPLOAD_STORE_FILE']).name.equalsIgnoreCase('debug.keystore')) throw new GradleException('Do not sign release with the debug key.')
+        }
+    }
+}

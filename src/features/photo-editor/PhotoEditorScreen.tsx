@@ -3,6 +3,8 @@ import {ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, View,
 import {SafeAreaView} from 'react-native-safe-area-context';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {StudioButton,StudioCard,StudioChip,useTheme} from '../../app-kit';
+import {ModelPreparationNotice} from '../../core/ai/ModelPreparationNotice';
+import type {ModelId} from '../../core/ai/modelPreparation';
 import {MediaDetails} from '../../core/media/MediaDetails';
 import type {RootStackParamList} from '../../app/navigation/types';
 import {pickMedia} from '../media-picker/pickMedia';
@@ -47,6 +49,7 @@ export function PhotoEditorScreen({route}: Props) {
   async function chooseBackground() {
     if(backgroundDisabled) return;
     setPickingBackground(true); editor.setError(null);
+    editor.modelPreparation.prefetch('background-removal');
     try {
       const chosen=await pickMedia('photo');
       if(chosen){setOriginal(false);await editor.applyBackgroundImage(chosen.uri);}
@@ -65,9 +68,11 @@ export function PhotoEditorScreen({route}: Props) {
     <SafeAreaView edges={['bottom','left','right']} style={{flex:1, backgroundColor:colors.background}}>
       <ScrollView contentContainerStyle={{padding:spacing.lg, gap:14,paddingBottom:28}} keyboardShouldPersistTaps="handled">
         <View style={{borderRadius:20,overflow:'hidden',backgroundColor:'#090F0D',minHeight:120}}>{shown ? <Image source={{uri:shown.uri}} resizeMode="contain" style={[styles.preview,{backgroundColor:'#090F0D'}]} onError={()=>setFailed(true)} /> : <Text style={{padding:20,color:'#B3C6BB'}}>Preparing image…</Text>}</View>
-        {busy && <View style={{flexDirection:'row',gap:10,alignItems:'center'}}><ActivityIndicator color={colors.primary}/><Text style={{color:colors.textSecondary}}>Processing image…</Text></View>}
+        {busy && <View style={{flexDirection:'row',gap:10,alignItems:'center'}}><ActivityIndicator color={colors.primary}/><Text style={{color:colors.textSecondary}}>{Object.values(editor.modelPreparation.states).some(item=>item?.phase==='preparing')?'Preparing AI model…':'Processing image…'}</Text></View>}
         {failed && <Text style={{color:colors.error}}>Could not display the processed preview.</Text>}
         {editor.error && <Text accessibilityRole="alert" style={{color:colors.error}}>{editor.error}</Text>}
+        {editor.canRetry&&!busy&&<StudioButton title="Retry last operation" onPress={editor.retry}/>}
+        {!objectOpen&&Object.entries(editor.modelPreparation.states).map(([key,state])=><ModelPreparationNotice key={key} id={key as ModelId} state={state} onCancel={()=>{void editor.modelPreparation.cancel(key as ModelId);}} onRetry={!editor.canRetry&&!busy?()=>editor.modelPreparation.prefetch(key as ModelId):undefined}/>)}
         {preview && <MediaDetails asset={{kind:'photo', ...preview}} />}
         <View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}><StudioButton title={original ? 'Show edited image' : 'Show original image'} disabled={disabled} onPress={()=>setOriginal(v=>!v)} /><StudioButton title="Export" variant="primary" disabled={disabled} onPress={()=>setTool('export')}/></View>
         <Text style={{color:colors.textSecondary}}>Operations: {history.present.length} / 40.</Text>
@@ -106,7 +111,7 @@ export function PhotoEditorScreen({route}: Props) {
         <StudioButton title="AI upscale 3×" disabled={disabled || failed || !preview || Math.max(preview.width,preview.height)>AI_MAX_SIDE || history.present.length>=40} onPress={()=>{setOriginal(false);void editor.apply({type:'aiUpscale'});}}/>
         <Text style={{color:colors.textSecondary}}>AI processing can take time on slower devices. Undo or show original to compare.</Text>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>AI background removal</Text>
-        <Text style={{color:colors.textSecondary}}>Detect the main subject offline. Choose transparency, a color or a photo. Undo before trying another background.</Text>
+        <Text style={{color:colors.textSecondary}}>Detect the main subject on-device after one-time model setup. Choose transparency, a color or a photo. Undo before trying another background.</Text>
         <StudioButton title="Remove background (PNG)" disabled={backgroundDisabled} onPress={()=>{setOriginal(false);setFormat('png');void editor.apply({type:'aiBackground',mode:'transparent'});}}/>
         <View style={styles.row}>{BACKGROUND_COLORS.map(color=><Pressable key={color} accessibilityRole="button" accessibilityLabel={`Background color ${color}`} accessibilityState={{selected:backgroundColor===color,disabled:backgroundDisabled}} disabled={backgroundDisabled} onPress={()=>setBackgroundColor(color)} style={{width:44,height:44,borderWidth:3,borderColor:backgroundColor===color?colors.primary:colors.border,borderRadius:12,padding:3,opacity:backgroundDisabled?0.5:1}}><View style={{flex:1,borderRadius:7,backgroundColor:color}}/></Pressable>)}</View>
         <Text style={{color:colors.textSecondary}}>Selected color: {backgroundColor}</Text>
@@ -115,7 +120,7 @@ export function PhotoEditorScreen({route}: Props) {
         <Text style={{color:colors.textSecondary}}>PNG preserves transparency. Background photos are center-cropped to fit the subject image.</Text>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>AI object removal</Text>
         <Text style={{color:colors.textSecondary}}>Brush over an unwanted object. Input must be 64–1024 pixels per side; crop or resize larger photos first.</Text>
-        <StudioButton title="AI Magic Eraser" disabled={disabled || failed || !preview || !supportsObjectRemoval(preview) || history.present.length>=40} onPress={()=>{setOriginal(false);setObjectOpen(true);}}/>
+        <StudioButton title="AI Magic Eraser" disabled={disabled || failed || !preview || !supportsObjectRemoval(preview) || history.present.length>=40} onPress={()=>{setOriginal(false);editor.modelPreparation.prefetch('object-removal');setObjectOpen(true);}}/>
 </>}
           {tool==='export'&&<>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>Export to gallery</Text>
@@ -131,6 +136,7 @@ export function PhotoEditorScreen({route}: Props) {
         {saved && <Text selectable style={{color:colors.success}}>Saved: {saved.fileName} ({saved.width} × {saved.height})\n{saved.uri}</Text>}
       </ScrollView>
       {objectOpen && preview && <ObjectRemovalModal key={preview.uri} image={preview}
+        preparationNotice={<ModelPreparationNotice id="object-removal" state={editor.modelPreparation.states['object-removal']} onCancel={()=>{void editor.modelPreparation.cancel('object-removal');}} onRetry={()=>editor.modelPreparation.prefetch('object-removal')}/>}
         onCancel={()=>setObjectOpen(false)} onApply={operation=>{setObjectOpen(false);void editor.apply(operation);}}/>}
       {adjustOpen && preview && session && <PhotoAdjustmentsModal key={preview.uri} image={preview} sessionId={session.sessionId}
         onCancel={()=>setAdjustOpen(false)} onApply={operation=>{setAdjustOpen(false);void editor.apply(operation);}}/>}

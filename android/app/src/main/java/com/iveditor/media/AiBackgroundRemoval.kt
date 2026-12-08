@@ -15,14 +15,12 @@ import java.security.MessageDigest
 
 /** On-device salient foreground segmentation using the rembg U2NETP ONNX export. */
 internal object AiBackgroundRemoval {
-    private const val ASSET="models/u2netp.onnx"
-    private const val MD5="8e83ca70e441ab06c318d82300c84806"
+    private const val SHA256="309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8"
     private val means=floatArrayOf(.485f,.456f,.406f)
     private val stds=floatArrayOf(.229f,.224f,.225f)
     private fun mask(context: Context, source: Bitmap): FloatArray {
-        val model=try { context.assets.open(ASSET).use { it.readBytes() } }
-        catch(e:java.io.IOException) { throw IllegalStateException("Background AI model missing. Run scripts/install-background-model.ps1 and rebuild Android.",e) }
-        require(MessageDigest.getInstance("MD5").digest(model).joinToString("") { "%02x".format(it.toInt() and 255) }==MD5) { "Background model checksum mismatch. Reinstall the model." }
+        val model=AiModelManager.load(context, "background-removal")
+        require(MessageDigest.getInstance("SHA-256").digest(model).joinToString("") { "%02x".format(it.toInt() and 255) }==SHA256) { "Background model checksum mismatch. Reinstall the model." }
         val side=BackgroundMaskMath.SIDE; val count=side*side
         val resized=Bitmap.createScaledBitmap(source,side,side,true)
         val pixels=IntArray(count)

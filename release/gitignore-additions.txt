@@ -1,0 +1,12 @@
+# Merge these patterns into your root .gitignore; do not overwrite it.
+*.jks
+*.keystore
+!android/app/debug.keystore
+*.p12
+*.pfx
+keystore.properties
+.env
+.env.*
+!.env.example
+*.download
+__pycache__/

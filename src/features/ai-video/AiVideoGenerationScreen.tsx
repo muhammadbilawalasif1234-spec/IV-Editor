@@ -64,13 +64,18 @@ export function AiVideoGenerationScreen({navigation}:Props){
   const label={color:colors.textPrimary,fontWeight:'600' as const};const dim={color:colors.textSecondary};
   if(!__DEV__)return <View style={[styles.center,{backgroundColor:colors.background}]}><Text style={label}>AI generation is disabled in release builds.</Text></View>;
   return <SafeAreaView edges={['bottom','left','right']} style={{flex:1,backgroundColor:colors.background}}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-    <SectionTitle title="Imagine it. Generate it." subtitle="Create short clips from text or a reference image."/><StudioCard><Text style={{color:colors.warning,fontWeight:'700'}}>DEVELOPMENT MODE</Text><Text style={label}>USB development server</Text><Text style={dim}>Enter the session token printed by the local Node server. Never enter your Gemini API key here.</Text>
-    <TextInput style={field} value={token} onChangeText={v=>{setToken(v);setJob(null);setSaved(null);setUncertain(false);setPaused(true);}} autoCapitalize="none" autoCorrect={false} secureTextEntry editable={!busy&&!running} placeholder="64-character session token" placeholderTextColor={colors.textSecondary}/>
-    <PrimaryButton title="Recover latest job" disabled={!validToken||busy} onPress={()=>{void recover();}}/>
-    </StudioCard><StudioCard><SectionTitle title="Your prompt"/><Text style={label}>Describe your video</Text><TextInput style={[...field,styles.prompt]} value={prompt} onChangeText={setPrompt} multiline maxLength={1000} editable={!busy&&!running} placeholder="A paper boat floating along a stream, cinematic camera movement..." placeholderTextColor={colors.textSecondary}/>
+    <SectionTitle title="Create an AI video" subtitle="Describe a scene, add a reference image, and choose your output."/>
+    <StudioCard><SectionTitle title="Prompt & reference"/><Text style={label}>Describe your video</Text><TextInput style={[...field,styles.prompt]} value={prompt} onChangeText={setPrompt} multiline maxLength={1000} editable={!busy&&!running} placeholder="A paper boat floating along a stream, cinematic camera movement..." placeholderTextColor={colors.textSecondary}/>
     <Text style={label}>Optional reference photograph</Text>{image&&<Image source={{uri:image.uri}} style={styles.reference} resizeMode="contain"/>}
     <PrimaryButton title={image?'Change image':'Choose image'} disabled={busy||running} onPress={()=>{void chooseImage();}}/>
     {image&&<PrimaryButton title="Remove reference" disabled={busy||running} onPress={()=>setImage(null)}/>}
+    <View style={styles.connection}>
+      <SectionTitle title="Server access" subtitle="Use the local session token. Never enter a provider API key."/>
+      <View style={styles.tokenRow}>
+        <TextInput accessibilityLabel="Local server session token" style={[...field,styles.tokenField]} value={token} onChangeText={v=>{setToken(v);setJob(null);setSaved(null);setUncertain(false);setPaused(true);}} autoCapitalize="none" autoCorrect={false} secureTextEntry editable={!busy&&!running} placeholder="Session token" placeholderTextColor={colors.textSecondary}/>
+        <PrimaryButton accessibilityLabel="Recover latest job" title="Recover" disabled={!validToken||busy} onPress={()=>{void recover();}} style={styles.recoverButton}/>
+      </View>
+    </View>
     </StudioCard><StudioCard><SectionTitle title="Video settings"/><Text style={label}>Duration</Text><View style={styles.row}>{[3,5,8].map(v=><View key={v} style={styles.option}><StudioChip title={`${v}s`} selected={duration===v} disabled={busy||running} onPress={()=>setDuration(v)}/></View>)}</View>
     <Text style={label}>Orientation</Text><View style={styles.row}>{['16:9','9:16'].map(v=><View key={v} style={styles.option}><StudioChip title={v} selected={aspect===v} disabled={busy||running} onPress={()=>setAspect(v)}/></View>)}</View>
     <Text style={label}>Resolution</Text><View style={styles.row}>{['360p','720p'].map(v=><View key={v} style={styles.option}><StudioChip title={v} selected={resolution===v} disabled={busy||running} onPress={()=>setResolution(v)}/></View>)}</View>
@@ -87,4 +92,4 @@ export function AiVideoGenerationScreen({navigation}:Props){
     <Text style={dim}>Leaving this screen does not cancel or refund a submitted request. Recover the latest job using the same token while the server remains running. Only the latest job is retained.</Text>
   </ScrollView></SafeAreaView>;
 }
-const styles=StyleSheet.create({content:{padding:16,gap:16,paddingBottom:28},field:{borderWidth:1,borderRadius:14,padding:14},prompt:{minHeight:128,textAlignVertical:'top'},row:{flexDirection:'row',gap:8},option:{flex:1},reference:{height:160,width:'100%'},video:{height:240,width:'100%',backgroundColor:'#000'},center:{flex:1,justifyContent:'center',alignItems:'center'}});
+const styles=StyleSheet.create({content:{padding:16,gap:16,paddingBottom:32},field:{borderWidth:1,borderRadius:14,padding:14},prompt:{minHeight:120,textAlignVertical:'top'},row:{flexDirection:'row',gap:8},option:{flex:1},reference:{height:160,width:'100%'},connection:{borderTopWidth:1,borderTopColor:'#80808040',paddingTop:14,marginTop:4,gap:10},tokenRow:{flexDirection:'row',alignItems:'center',gap:8},tokenField:{flex:1,minWidth:0},recoverButton:{width:108},video:{height:240,width:'100%',backgroundColor:'#000'},center:{flex:1,justifyContent:'center',alignItems:'center'}});

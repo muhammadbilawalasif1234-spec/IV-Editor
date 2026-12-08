@@ -11,12 +11,10 @@ import java.security.MessageDigest
 
 /** CPU neural inference on the existing photo worker, with overlap padding and bounded memory. */
 internal object AiSuperResolution {
-    private const val ASSET = "models/super-resolution-10.onnx"
     private const val SHA256 = "85f36ff88cc504a24af5e0602148bc56a8aa09a58eca8c0da2756f3e8186035e"
     /** Each job owns its session; never share mutable state across workers. */
     fun open(context: Context): OrtSession {
-        val model = try { context.assets.open(ASSET).use { it.readBytes() } }
-            catch (e: java.io.IOException) { throw IllegalStateException("AI model missing. Run scripts/install-ai-model.ps1 and rebuild Android.",e) }
+        val model = AiModelManager.load(context, "super-resolution")
         val hash=MessageDigest.getInstance("SHA-256").digest(model).joinToString("") { "%02x".format(it.toInt() and 255) }
         require(hash==SHA256) { "AI model checksum mismatch. Reinstall the official model." }
         val env=OrtEnvironment.getEnvironment()

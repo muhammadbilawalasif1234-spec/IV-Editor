@@ -108,6 +108,21 @@ class IVVideoProcessorModule(private val context: ReactApplicationContext) :
     }
     init { context.addActivityEventListener(audioListener) }
 
+    override fun prepareDetectionModel(kind: String, promise: Promise) {
+        if (kind != "face" && kind != "object") { promise.reject("MODEL_UNKNOWN", "Unknown detection model."); return }
+        Thread({
+            try {
+                if (kind == "face") FaceModelAvailability.createAvailableDetector(context, FaceModelAvailability.cameraOptions()).close()
+                else ObjectModelAvailability.prepare()
+                promise.resolve(true)
+            } catch (e: Exception) {
+                promise.reject("MODEL_PREPARATION", e.message ?: "Detection model could not be prepared. Please retry.", e)
+            } catch (e: LinkageError) {
+                promise.reject("MODEL_PREPARATION", "Detection model is unavailable in this installation.", e)
+            }
+        }, "IVDetectionPreparation").start()
+    }
+
     override fun openLiveCamera(promise: Promise) {
         main.post {
             val activity = context.currentActivity

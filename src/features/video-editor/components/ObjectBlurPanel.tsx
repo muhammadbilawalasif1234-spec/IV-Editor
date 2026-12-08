@@ -19,7 +19,7 @@ export function ObjectBlurPanel({durationMs,disabled,onOriginal,onPreview,onExpo
   <Text style={styles.hint}>Detect and cover objects in each exported frame. Exports only the selected 1–5 seconds, at 10 fps and at most 960 px on the longest side.</Text>
   <TrimTimeline durationMs={durationMs} range={range} disabled={disabled} onChange={r=>{setRange(r);onOriginal();}}/>
   {btn('Use first 5 seconds',()=>{setRange(initialObjectRange(durationMs));onOriginal();})}
-  <Text style={styles.hint}>First use requires internet access to download the ML Kit object detector. Once installed, detection runs locally.</Text>
+  <Text style={styles.hint}>The detector prepares automatically. If model setup requires internet access, wait for preparation to finish. Detection runs locally.</Text>
   <Text style={styles.heading}>Target category</Text>
   <View style={styles.row}>{OBJECT_CATEGORIES.map(c=><Pressable key={c} disabled={disabled} accessibilityRole="button" accessibilityState={{selected:category===c,disabled}} onPress={()=>setCategory(c)} style={[styles.button,c===category&&{backgroundColor:'#17683E'}]}><Text style={styles.heading}>{labels[c]}</Text></Pressable>)}</View>
   {category!=='all'&&<AdjustmentSlider label="Classification confidence" min={0} value={confidence} disabled={disabled} onStart={()=>{}} onChange={setConfidence} onEnd={setConfidence}/>}

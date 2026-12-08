@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Build
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import java.io.File
 import java.io.IOException
@@ -41,9 +40,9 @@ internal object FaceBlurFrames {
             val w=even(uw);val h=even(uh)
             require(w>=32 && h>=32){"Video dimensions are too small for face detection."}
             require(dir.mkdirs()){ "Cannot create temporary frame directory." }
-            val detector=FaceDetection.getClient(FaceDetectorOptions.Builder()
+            val detector=FaceModelAvailability.createAvailableDetector(context, FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
-                .setMinFaceSize(0.1f).build())
+                .setMinFaceSize(0.1f).build(), cancelled = cancelled)
             try {
                 val count=((end-start)/FRAME_MS).toInt()
                 val frames=ArrayList<File>(count)

@@ -40,6 +40,22 @@ class IVImageProcessorModule(private val context: ReactApplicationContext) : Nat
     private val sessions = mutableMapOf<String, Session>()
     override fun getName() = NAME
 
+    override fun getAiModelStatus(promise: Promise) {
+        AiModelManager.getStatus(context, promise)
+    }
+
+    override fun downloadAiModel(modelId: String, promise: Promise) {
+        AiModelManager.download(context, modelId, promise)
+    }
+
+    override fun cancelAiModelDownload(modelId: String, promise: Promise) {
+        promise.resolve(AiModelManager.cancel(modelId))
+    }
+
+    override fun deleteAiModel(modelId: String, promise: Promise) {
+        promise.resolve(AiModelManager.delete(context, modelId))
+    }
+
     private fun work(promise: Promise, block: () -> Unit) {
         try {
             executor.execute {

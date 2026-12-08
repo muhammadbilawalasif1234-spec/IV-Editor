@@ -17,7 +17,7 @@ export function AiVideoPanel({durationMs,disabled,onOriginal,onPreview,onExport}
   {plan?<Text style={styles.hint}>Export: {formatTime(plan.startMs)} – {formatTime(plan.endMs)} · {plan.frames} AI frames · 10 fps. Duration rounded down to a 100 ms boundary.</Text>:<Text style={{color:'#fca5a5'}}>Select a range between 1 and 3 seconds.</Text>}
   {btn('Preview original range',()=>{if(plan)onPreview(plan);},!plan)}
   {btn('AI enhance & export MP4',()=>{if(plan)onExport(plan);},!plan)}
-  <Text style={styles.hint}>Offline CPU inference. Original audio is retained if present. Play the exported video to inspect the AI result.</Text>
+  <Text style={styles.hint}>On-device CPU inference after one-time model setup. Original audio is retained if present. Play the exported video to inspect the AI result.</Text>
  </View>;
 }
 const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#172620',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:14},hint:{color:'#B3C6BB',fontSize:12},button:{padding:12,borderRadius:6,backgroundColor:'#30483C',minHeight:44,justifyContent:'center'}});

@@ -13,13 +13,11 @@ import java.security.MessageDigest
 
 /** MI-GAN pipeline: UINT8 RGB NCHW, UINT8 mask (0=fill), UINT8 RGB output. */
 internal object AiObjectRemoval {
-    private const val ASSET="models/migan_pipeline_v2.onnx"
     private const val SHA="6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b"
     fun apply(context:Context,source:Bitmap,cols:Int,rows:Int,mask:String):Bitmap {
         val w=source.width; val h=source.height; val n=w*h
         ObjectMaskMath.validate(w,h,cols,rows,mask)
-        val model=try { context.assets.open(ASSET).use { it.readBytes() } }
-        catch(e:java.io.IOException) { throw IllegalStateException("Object removal model missing. Run scripts/install-object-model.ps1 and rebuild Android.",e) }
+        val model=AiModelManager.load(context, "object-removal")
         require(MessageDigest.getInstance("SHA-256").digest(model).joinToString("") { "%02x".format(it.toInt() and 255) }==SHA) { "Object removal model checksum mismatch." }
         val pixels=IntArray(n);source.getPixels(pixels,0,w,0,0,w,h)
         val rgb=ByteBuffer.allocateDirect(n*3); val selection=ByteBuffer.allocateDirect(n)

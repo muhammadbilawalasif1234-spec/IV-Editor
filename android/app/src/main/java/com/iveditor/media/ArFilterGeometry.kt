@@ -22,6 +22,24 @@ internal object ArFilterGeometry {
             abs(eyes.angleDegrees) > 75f) return null
         return Pose(eyes.center.x, eyes.center.y, eyes.distance, eyes.angleDegrees)
     }
+    fun previewPose(eyes: LiveFaceGeometry.EyeGuide?, face: LiveFaceGeometry.Box, width: Int, height: Int): Pose? {
+        pose(eyes, width, height)?.let { return it }
+        val box = LiveFaceGeometry.clipped(face, width, height) ?: return null
+        val faceWidth = box.right - box.left
+        val faceHeight = box.bottom - box.top
+        if (faceWidth < 24f || faceHeight < 32f) return null
+        val centerX = (box.left + box.right) / 2f
+        val eyeY = box.top + faceHeight * .38f
+        val halfEyeDistance = faceWidth * .195f
+        return pose(
+            LiveFaceGeometry.eyeGuide(
+                LiveFaceGeometry.Point(centerX - halfEyeDistance, eyeY),
+                LiveFaceGeometry.Point(centerX + halfEyeDistance, eyeY),
+            ),
+            width,
+            height,
+        )
+    }
     // Do not carry stale poses over a disappearance, resize, camera switch or large jump.
     fun smooth(previous: Tracked?, current: Pose, timeMs: Long): Tracked {
         if (previous == null || timeMs <= previous.timeMs || timeMs - previous.timeMs > 300L) return Tracked(current,timeMs)

@@ -50,6 +50,10 @@ react {
     //   The list of flags to pass to the Hermes compiler. By default is "-O", "-output-source-map"
     // hermesFlags = ["-O", "-output-source-map"]
 
+    // Compress the Hermes JS bundle to reduce the APK file size.
+    // Trade-off: startup may be slower than using an uncompressed mapped bundle.
+    enableBundleCompression = true
+
     /* Autolinking */
     autolinkLibrariesWithApp()
 }
@@ -57,7 +61,10 @@ react {
 /**
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
  */
-def enableProguardInReleaseBuilds = false
+def enableProguardInReleaseBuilds = true
+def releaseBundleRequested = gradle.startParameter.taskNames.any {
+    it.toLowerCase().contains("bundlerelease")
+}
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)
@@ -71,13 +78,34 @@ def enableProguardInReleaseBuilds = false
  * this variant is about 6MiB larger per architecture than default.
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
+def releaseArchitectures = (findProperty("reactNativeArchitectures") ?: "armeabi-v7a,arm64-v8a,x86,x86_64")
+    .split(",")
+    .collect { it.trim() }
+    .findAll { it }
 
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
+    packagingOptions {
+        jniLibs {
+            // Compress native libraries for the standalone APK size target.
+            // ELF 16 KB alignment must still be verified independently.
+            useLegacyPackaging = true
+        }
+    }
+
     namespace "com.iveditor"
+    splits {
+        abi {
+            enable true
+            reset()
+            include(*releaseArchitectures)
+            universalApk false
+        }
+    }
+
     defaultConfig {
         applicationId "com.iveditor"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -102,6 +130,8 @@ android {
             // see https://reactnative.dev/docs/signed-apk-android.
             signingConfig signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
+            // AGP 9 cannot combine ABI-specific shrunk resources with an AAB in one invocation.
+            shrinkResources enableProguardInReleaseBuilds && !releaseBundleRequested
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
@@ -116,7 +146,7 @@ dependencies {
 
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 
-    implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
 
     implementation("androidx.camera:camera-video:1.5.3")
 
@@ -134,3 +164,4 @@ dependencies {
         implementation jscFlavor
     }
 }
+apply from: "iv-release-signing.gradle"

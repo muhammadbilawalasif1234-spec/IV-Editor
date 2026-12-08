@@ -26,7 +26,8 @@ export async function stageBackground(id: string, uri: string): Promise<string> 
 export async function exportImage(id: string, ops: readonly PhotoOperation[], format: ImageFormat, quality: number): Promise<ImageResult> {
   if (!Number.isInteger(quality) || quality < 1 || quality > 100) throw new Error('JPEG quality must be 1–100.');
   if (Platform.OS === 'android' && Number(Platform.Version) < 29) {
-    const permission = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);
+    const storage = PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE;
+    const permission = await PermissionsAndroid.check(storage) ? PermissionsAndroid.RESULTS.GRANTED : await PermissionsAndroid.request(storage);
     if (permission !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('Storage permission was not granted. The edited image was not saved.');
   }
   return JSON.parse(await processor().exportImage(id, JSON.stringify(ops), format, quality)) as ImageResult;

@@ -1,3 +1,6 @@
+import {useModelPreparation} from '../../core/ai/useModelPreparation';
+import {ModelPreparationNotice} from '../../core/ai/ModelPreparationNotice';
+import {modelForVideo,isDownloadModel,type ModelId} from '../../core/ai/modelPreparation';
 import {ObjectBlurPanel} from './components/ObjectBlurPanel';
 import type {ObjectBlurSettings} from './domain/objectBlurPlan';
 import {FaceBlurPanel} from './components/FaceBlurPanel';
@@ -34,6 +37,9 @@ export function VideoEditorScreen({route}:Props){
   const {asset}=route.params;
   const {colors,spacing}=useTheme();
   const focused=useIsFocused();
+  const modelPreparation=useModelPreparation();
+  const waitingExport=useRef<{id:ModelId;cancel:()=>void}|null>(null);
+  const [preparingExport,setPreparingExport]=useState(false);
   const [duration,setDuration]=useState<number|null>(null);
   const [mode,setMode]=useState<Mode>('trim');
   const [trimRange,setTrimRange]=useState<TrimRange|null>(null);
@@ -57,19 +63,25 @@ export function VideoEditorScreen({route}:Props){
   const source=useMemo(()=>({uri,...(cropStart!==undefined&&cropEnd!==undefined?{cropStart,cropEnd}:{})}),[uri,cropStart,cropEnd]);
   const key=viewOutput?`export:${viewOutput.uri}`:preview?`range:${uri}:${cropStart}:${cropEnd}`:'original';
   useEffect(()=>{if(!busy)return;let disposed=false,polling=false;const timer=setInterval(async()=>{if(polling)return;polling=true;try{const p=await getExportProgress();if(!disposed)setProgress(p);}catch{/* export promise handles errors */}finally{polling=false;}},400);return()=>{disposed=true;clearInterval(timer);};},[busy]);
-  const selectMode=(next:Mode)=>{if(busy||importBusy)return;setMode(next);original();setError(null);};
+  const selectMode=(next:Mode)=>{if(busy||importBusy)return;setMode(next);original();setError(null);const id=modelForVideo(next);if(id)modelPreparation.prefetch(id);};
   const changeRange=(r:TrimRange)=>{if(mode==='cut')setCutRange(r);else setTrimRange(r);original();setError(null);};
   const changeSplit=(ms:number)=>{setSplitAt(ms);original();setError(null);};
   const reset=()=>{if(!duration)return;if(mode==='trim')setTrimRange(fullRange(duration));else if(mode==='cut'&&duration>=2)setCutRange(defaultCut(duration));else if(mode==='split'&&duration>=2)setSplitAt(clampSplit(duration/2,duration));original();setError(null);};
-  const runExport=async(label:string,process:()=>Promise<string>,kind:'video'|'audio'='video')=>{
+  const runExport=async(label:string,process:()=>Promise<string>,kind:'video'|'audio'='video',model?:ModelId)=>{
     if(lock.current||importBusy)return;
     lock.current=true;setBusy(true);setError(null);setProgress(-1);original();
     try{
+      if(model){
+        setPreparingExport(true);
+        const cancelled=new Promise<never>((_,reject)=>{waitingExport.current={id:model,cancel:()=>reject(Object.assign(new Error('Export cancelled.'),{code:'E_CANCELLED'}))};});
+        await Promise.race([modelPreparation.prepare(model),cancelled]);
+        waitingExport.current=null;setPreparingExport(false);
+      }
       await ensureVideoSavePermission();if(!alive.current)return;
       const output=await process();
       if(alive.current){setSaved(old=>[{uri:output,label,kind},...old.filter(x=>x.label!==label)].slice(0,4));Alert.alert(kind==='audio'?'MP3 saved':'Video saved',`${label} was saved to ${kind==='audio'?'Music':'Movies'}/IVEditor.`);}
     }catch(e){if(alive.current){const err=e as {code?:string;message?:string};setError(err.code==='E_CANCELLED'?'Export cancelled.':err.message||String(e));}}
-    finally{lock.current=false;if(alive.current){setBusy(false);setProgress(-1);}}
+    finally{waitingExport.current=null;lock.current=false;if(alive.current){setPreparingExport(false);setBusy(false);setProgress(-1);}}
   };
   const exportFile=(kind:'trim'|'cut',range:TrimRange,label:string)=>{
     if(!duration)return;
@@ -80,12 +92,13 @@ export function VideoEditorScreen({route}:Props){
   };
   const exportAudio=(settings:AudioSettings,label:string)=>{if(duration)void runExport(label,()=>audioToGallery(asset.uri,duration,settings));};
   const exportMp3=(settings:Mp3Settings)=>{if(duration)void runExport(`MP3 ${settings.bitrate} kbps`,()=>mp3ToMusic(asset.uri,duration,settings),'audio');};
-  const exportObject=(settings:ObjectBlurSettings)=>{if(duration)void runExport('Object-blurred MP4',()=>objectBlurToGallery(asset.uri,duration,settings));};
-  const exportFace=(settings:FaceBlurSettings)=>{if(duration)void runExport('Face-blurred MP4',()=>faceBlurToGallery(asset.uri,duration,settings));};
-  const exportAi=(range:TrimRange)=>{if(duration)void runExport('AI enhanced MP4',()=>aiVideoToGallery(asset.uri,range,duration));};
+  const exportObject=(settings:ObjectBlurSettings)=>{if(duration)void runExport('Object-blurred MP4',()=>objectBlurToGallery(asset.uri,duration,settings),'video','object');};
+  const exportFace=(settings:FaceBlurSettings)=>{if(duration)void runExport('Face-blurred MP4',()=>faceBlurToGallery(asset.uri,duration,settings),'video','face');};
+  const exportAi=(range:TrimRange)=>{if(duration)void runExport('AI enhanced MP4',()=>aiVideoToGallery(asset.uri,range,duration),'video','super-resolution');};
   const exportBlur=(settings:BlurSettings)=>{if(duration)void runExport('Blurred MP4',()=>blurToGallery(asset.uri,duration,settings));};
   const originalClip=useMemo(()=>duration?makeClip('original',asset.uri,asset.fileName||'Original video',duration):null,[duration,asset.uri,asset.fileName]);
-  const cancel=async()=>{try{if(!await cancelExport())Alert.alert('Cannot cancel now','Export has not started or the completed file is being saved.');}catch(e){setError(e instanceof Error?e.message:String(e));}};
+  const cancel=async()=>{const waiting=waitingExport.current;if(waiting){waiting.cancel();return;}try{if(!await cancelExport())Alert.alert('Cannot cancel now','Export has not started or the completed file is being saved.');}catch(e){setError(e instanceof Error?e.message:String(e));}};
+  const activeModel=modelForVideo(mode);
   const ready=!!duration&&!busy&&!playbackError;
   const kept=useMemo(()=>{if(!cutRange||!duration)return [];try{return retainedRanges(cutRange,duration);}catch{return [];}},[cutRange,duration]);
   const parts=useMemo(()=>duration&&duration>=2&&splitAt>0&&splitAt<duration?splitRanges(splitAt,duration):null,[duration,splitAt]);
@@ -128,11 +141,12 @@ export function VideoEditorScreen({route}:Props){
       {duration&&<View style={{display:mode==='audio'?'flex':'none'}}><VideoAudioPanel key={duration} durationMs={duration} disabled={busy} onImportBusy={setImportBusy} onOriginal={original} onPreview={c=>showRange(c.range,c.label,c.uri)} onExport={exportAudio}/></View>}
       {duration&&mode==='mp3'&&<Mp3Panel key={duration} durationMs={duration} disabled={busy||importBusy} onOriginal={original} onPreview={range=>showRange(range,'MP3 selection preview')} onExport={exportMp3}/>}
       {duration&&mode==='blur'&&<VideoBlurPanel key={duration} uri={asset.uri} durationMs={duration} disabled={busy} onRegionBusy={setImportBusy} onOriginal={original} onPreview={range=>showRange(range,'Original blur range preview')} onExport={exportBlur}/>}
+      {activeModel&&<ModelPreparationNotice id={activeModel} state={modelPreparation.states[activeModel]} onCancel={()=>{const waiting=waitingExport.current;if(waiting?.id===activeModel)waiting.cancel();if(isDownloadModel(activeModel))void modelPreparation.cancel(activeModel);}} onRetry={!busy?()=>modelPreparation.prefetch(activeModel):undefined}/>}
       {duration&&mode==='ai'&&<AiVideoPanel key={duration} durationMs={duration} disabled={busy||importBusy} onOriginal={original} onPreview={range=>showRange(range,'Original AI range preview')} onExport={exportAi}/>}
       {duration&&mode==='face'&&<FaceBlurPanel key={duration} durationMs={duration} disabled={busy||importBusy} onOriginal={original} onPreview={range=>showRange(range,'Original face blur range preview')} onExport={exportFace}/>}
       {duration&&mode==='object'&&<ObjectBlurPanel key={duration} durationMs={duration} disabled={busy||importBusy} onOriginal={original} onPreview={range=>showRange(range,'Original object blur range preview')} onExport={exportObject}/>}
       {duration?(mode==='trim'||mode==='cut'||mode==='split')?action('Reset selection',reset,busy):null:<Text style={{color:colors.textSecondary}}>Loading video duration…</Text>}
-      {busy&&<View style={{gap:8}}><ActivityIndicator color={colors.primary}/><Text style={{color:colors.textPrimary}}>{progress===-2?'Saving completed file…':progress<0?'Preparing / processing media…':`Exporting: ${Math.round(progress)}%`}</Text>{progress>=0&&<View style={styles.progressTrack}><View style={{height:6,width:`${Math.max(0,Math.min(100,progress))}%`,backgroundColor:colors.primary}}/></View>}{action('Cancel export',()=>{void cancel();},progress===-2)}</View>}
+      {busy&&<View style={{gap:8}}><ActivityIndicator color={colors.primary}/><Text style={{color:colors.textPrimary}}>{preparingExport?'Waiting for AI model…':progress===-2?'Saving completed file…':progress<0?'Preparing / processing media…':`Exporting: ${Math.round(progress)}%`}</Text>{progress>=0&&<View style={styles.progressTrack}><View style={{height:6,width:`${Math.max(0,Math.min(100,progress))}%`,backgroundColor:colors.primary}}/></View>}{action('Cancel export',()=>{void cancel();},!preparingExport&&progress===-2)}</View>}
       {!busy&&!importBusy&&saved.length>0&&<><Text style={{color:colors.textPrimary,fontWeight:'600'}}>Latest exports</Text>{saved.map(item=><View key={item.uri} style={{gap:4}}>{action(`Play ${item.label}`,()=>{setViewOutput(item);setPreview(null);setPlaybackError(false);setError(null);})}<Text selectable style={{color:colors.textSecondary}}>{item.uri}</Text></View>)}</>}
       {error&&<Text selectable style={{color:colors.error}}>{error}</Text>}
     </ScrollView>

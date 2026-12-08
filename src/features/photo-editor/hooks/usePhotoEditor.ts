@@ -1,11 +1,16 @@
 import {useEffect, useRef, useState} from 'react';
 import {append, initialHistory, redo, reset, undo, type History, type PhotoOperation} from '../domain/photoOperations';
+import {useModelPreparation} from '../../../core/ai/useModelPreparation';
+import {modelsForPhoto} from '../../../core/ai/modelPreparation';
 import * as engine from '../services/ImageProcessor';
 import type {ImageFormat, ImageResult, ImageSession} from '../services/ImageProcessor';
 
 export const errorMessage = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 export function usePhotoEditor(uri: string) {
+  const modelPreparation=useModelPreparation();
+  const retryRef=useRef<(()=>void)|null>(null);
+  const [canRetry,setCanRetry]=useState(false);
   const [session, setSession] = useState<ImageSession | null>(null);
   const [preview, setPreview] = useState<ImageResult | null>(null);
   const [history, setHistory] = useState<History>(initialHistory);
@@ -16,6 +21,7 @@ export function usePhotoEditor(uri: string) {
   useEffect(() => {
     const context = {id: null as string | null, live: true, busy: true, session: null as ImageSession | null, history: initialHistory()};
     active.current = context;
+    retryRef.current=null;setCanRetry(false);
     setSession(null); setPreview(null); setHistory(context.history); setBusy(true); setError(null); setSaved(null);
     engine.openSession(uri).then(result => {
       if (!context.live) { void engine.closeSession(result.sessionId).catch(console.warn); return; }
@@ -31,27 +37,37 @@ export function usePhotoEditor(uri: string) {
     const ctx = active.current;
     if (!ctx?.live || !ctx.id || !ctx.session || ctx.busy) return;
     ctx.busy = true; setBusy(true); setError(null); setSaved(null);
+    retryRef.current=null;setCanRetry(false);
+    let preparedHistory:History|undefined;
     try {
       const next = await makeNext(ctx.history, ctx.session);
       if (!ctx.live) return;
       if (next === ctx.history) return;
+      preparedHistory=next;
+      for (const id of modelsForPhoto(next.present)) { await modelPreparation.prepare(id); if(!ctx.live)return; }
       const result = await engine.renderPreview(ctx.id, next.present);
       if (ctx.live) { ctx.history = next; setHistory(next); setPreview(result); }
-    } catch (e) { if (ctx.live) setError(errorMessage(e)); }
+    } catch (e) { if (ctx.live) {
+      setError(errorMessage(e));
+      const next=preparedHistory;
+      if(next){retryRef.current=()=>{void change(()=>next);};setCanRetry(true);}
+    } }
     finally { ctx.busy = false; if (ctx.live) setBusy(false); }
   }
   async function save(format: ImageFormat, quality: number) {
     const ctx = active.current;
     if (!ctx?.live || !ctx.id || ctx.busy) return;
     ctx.busy = true; setBusy(true); setError(null); setSaved(null);
+    retryRef.current=null;setCanRetry(false);
     try {
+      for (const id of modelsForPhoto(ctx.history.present)) { await modelPreparation.prepare(id); if(!ctx.live)return; }
       const result = await engine.exportImage(ctx.id, ctx.history.present, format, quality);
       if (ctx.live) setSaved(result);
-    } catch (e) { if (ctx.live) setError(errorMessage(e)); }
+    } catch (e) { if (ctx.live) {setError(errorMessage(e));retryRef.current=()=>{void save(format,quality);};setCanRetry(true);} }
     finally { ctx.busy = false; if (ctx.live) setBusy(false); }
   }
   return {
-    session, preview, history, busy, error, saved, setError,
+    session, preview, history, busy, error, saved, setError, modelPreparation, canRetry, retry:()=>retryRef.current?.(),
     apply: (op: PhotoOperation) => change((h, s) => append(h, op, s)),
     applyBackgroundImage: (uri:string) => change(async (h,s) => {
       if(h.present.length>=40) throw new Error('Maximum 40 operations per session.');

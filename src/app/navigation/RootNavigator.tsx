@@ -27,7 +27,7 @@ export function RootNavigator() {
         <Stack.Screen name="Home" component={HomeScreen} options={{headerShown:false}} />
         <Stack.Screen name="Settings" component={StudioSettingsScreen} options={{title:'Settings'}}/>
         <Stack.Screen name="Guide" component={StudioGuideScreen} options={{title:'Studio guide'}}/>
-        <Stack.Screen name="AiVideoGeneration" component={AiVideoGenerationScreen} options={{ title: 'AI Video Generation' }} />
+        {__DEV__ && <Stack.Screen name="AiVideoGeneration" component={AiVideoGenerationScreen} options={{ title: 'AI Video Generation' }} />}
         <Stack.Screen name="PhotoEditor" component={PhotoEditorScreen} options={{ title: 'Photo studio' }} />
         <Stack.Screen name="VideoEditor" component={VideoEditorScreen} options={{ title: 'Video studio' }} />
       </Stack.Navigator>

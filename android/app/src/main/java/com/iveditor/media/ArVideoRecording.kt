@@ -32,7 +32,6 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.face.FaceLandmark
 import org.json.JSONObject
@@ -134,8 +133,8 @@ internal class ArVideoRecording(
             val plan=ArVideoPlan.create(duration,meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT),meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION))
             val hasAudio=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes"
             require(!audio || hasAudio) { "Microphone audio was requested but no audio track was recorded." }
-            val detector=if(effects.enabled) FaceDetection.getClient(FaceDetectorOptions.Builder()
-                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).build()) else null
+            val detector=if(effects.enabled) FaceModelAvailability.createAvailableDetector(context, FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).build(), cancelled = { cancelled }) else null
             val accessories=ArFilterRenderer(); val makeup=ArMakeupRenderer()
             try {
                 val frames=ArrayList<File>(plan.count); var appliedFrames=0
