@@ -7,6 +7,7 @@ import {
   TouchableOpacityProps,
 } from 'react-native';
 import { useTheme } from '../theme/useTheme';
+import { Radii, TouchTarget, Typography } from '../theme/visualTokens';
 
 interface PrimaryButtonProps extends TouchableOpacityProps {
   title: string;
@@ -35,10 +36,10 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
         styles.button,
         {
           backgroundColor: colors.primary,
-          minHeight: 48,
+          minHeight: TouchTarget,
           paddingVertical: spacing.md,
           paddingHorizontal: spacing.lg,
-          borderRadius: 14,
+          borderRadius: Radii.control,
         },
         disabled || loading ? styles.disabled : styles.enabled,
         style,
@@ -46,9 +47,9 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
       {...props}
     >
       {loading ? (
-        <ActivityIndicator color={colors.background} />
+        <ActivityIndicator color={colors.onPrimary} />
       ) : (
-        <Text style={[styles.text, { color: colors.background }]}>{title}</Text>
+        <Text style={[styles.text, { color: colors.onPrimary }]}>{title}</Text>
       )}
     </TouchableOpacity>
   );
@@ -61,8 +62,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   text: {
-    fontSize: 16,
-    fontWeight: '700',
+    ...Typography.label,
+    textAlign: 'center',
+    flexShrink: 1,
   },
   disabled: {
     opacity: 0.6,

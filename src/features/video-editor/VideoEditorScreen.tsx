@@ -34,14 +34,14 @@ type Mode='trim'|'cut'|'split'|'merge'|'replace'|'audio'|'mp3'|'blur'|'ai'|'face
 type Saved={uri:string;label:string;kind:'video'|'audio'};
 type Preview={range:TrimRange;label:string;uri?:string};
 export function VideoEditorScreen({route}:Props){
-  const {asset}=route.params;
+  const {asset,initialAiTool}=route.params;
   const {colors,spacing}=useTheme();
   const focused=useIsFocused();
   const modelPreparation=useModelPreparation();
   const waitingExport=useRef<{id:ModelId;cancel:()=>void}|null>(null);
   const [preparingExport,setPreparingExport]=useState(false);
   const [duration,setDuration]=useState<number|null>(null);
-  const [mode,setMode]=useState<Mode>('trim');
+  const [mode,setMode]=useState<Mode>(initialAiTool??'trim');
   const [trimRange,setTrimRange]=useState<TrimRange|null>(null);
   const [cutRange,setCutRange]=useState<TrimRange|null>(null);
   const [splitAt,setSplitAt]=useState(0);
@@ -99,6 +99,12 @@ export function VideoEditorScreen({route}:Props){
   const originalClip=useMemo(()=>duration?makeClip('original',asset.uri,asset.fileName||'Original video',duration):null,[duration,asset.uri,asset.fileName]);
   const cancel=async()=>{const waiting=waitingExport.current;if(waiting){waiting.cancel();return;}try{if(!await cancelExport())Alert.alert('Cannot cancel now','Export has not started or the completed file is being saved.');}catch(e){setError(e instanceof Error?e.message:String(e));}};
   const activeModel=modelForVideo(mode);
+  const preparedShortcut=useRef(false);
+  const prefetch=modelPreparation.prefetch;
+  useEffect(()=>{
+    if(!initialAiTool||!duration||mode!==initialAiTool||!activeModel||preparedShortcut.current||!focused)return;
+    preparedShortcut.current=true;prefetch(activeModel);
+  },[initialAiTool,duration,mode,activeModel,focused,prefetch]);
   const ready=!!duration&&!busy&&!playbackError;
   const kept=useMemo(()=>{if(!cutRange||!duration)return [];try{return retainedRanges(cutRange,duration);}catch{return [];}},[cutRange,duration]);
   const parts=useMemo(()=>duration&&duration>=2&&splitAt>0&&splitAt<duration?splitRanges(splitAt,duration):null,[duration,splitAt]);

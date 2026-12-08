@@ -4,5 +4,7 @@ export { Spacing } from './theme/spacing';
 export { useTheme } from './theme/useTheme';
 export { PrimaryButton } from './components/PrimaryButton';
 
-export {StudioButton,StudioCard,StudioChip,SectionTitle} from './components/StudioUI';
+export {StudioButton,StudioCard,StudioChip,SectionTitle,StudioProgress,StudioIconTile} from './components/StudioUI';
 export {useAppearance} from './theme/AppearanceProvider';
+
+export {Typography,Radii,TouchTarget} from './theme/visualTokens';

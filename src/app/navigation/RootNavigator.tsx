@@ -5,7 +5,7 @@ import {StudioGuideScreen} from '../screens/StudioGuideScreen';
 import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTheme } from '../../app-kit';
-import { HomeScreen } from '../screens/HomeScreen';
+import { HomeScreen, AiToolsScreen } from '../screens/HomeScreen';
 import { PhotoEditorScreen } from '../../features/photo-editor/PhotoEditorScreen';
 import { VideoEditorScreen } from '../../features/video-editor/VideoEditorScreen';
 import type { RootStackParamList } from './types';
@@ -25,6 +25,7 @@ export function RootNavigator() {
       <StatusBar barStyle={isDark?'light-content':'dark-content'} />
       <Stack.Navigator screenOptions={{headerStyle:{backgroundColor:colors.background},headerTintColor:colors.textPrimary,headerShadowVisible:false,headerTitleStyle:{fontWeight:'700'}}}>
         <Stack.Screen name="Home" component={HomeScreen} options={{headerShown:false}} />
+        <Stack.Screen name="AiTools" component={AiToolsScreen} options={{headerShown:false}} />
         <Stack.Screen name="Settings" component={StudioSettingsScreen} options={{title:'Settings'}}/>
         <Stack.Screen name="Guide" component={StudioGuideScreen} options={{title:'Studio guide'}}/>
         {__DEV__ && <Stack.Screen name="AiVideoGeneration" component={AiVideoGenerationScreen} options={{ title: 'AI Video Generation' }} />}

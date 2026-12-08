@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, View, Pressable} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
@@ -6,6 +6,7 @@ import {StudioButton,StudioCard,StudioChip,useTheme} from '../../app-kit';
 import {ModelPreparationNotice} from '../../core/ai/ModelPreparationNotice';
 import type {ModelId} from '../../core/ai/modelPreparation';
 import {MediaDetails} from '../../core/media/MediaDetails';
+import {photoShortcut,photoAiSection} from '../../app/navigation/studioTools';
 import type {RootStackParamList} from '../../app/navigation/types';
 import {pickMedia} from '../media-picker/pickMedia';
 import {ObjectRemovalModal} from './components/ObjectRemovalModal';
@@ -21,11 +22,11 @@ import type {ImageFormat} from './services/ImageProcessor';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PhotoEditor'>;
 export function PhotoEditorScreen({route}: Props) {
-  const {asset} = route.params;
+  const {asset,initialAiTool} = route.params;
   const {colors, spacing} = useTheme();
   const editor = usePhotoEditor(asset.uri);
   const {preview, session, busy, history, saved} = editor;
-  const [tool,setTool]=useState<'transform'|'enhance'|'ai'|'export'>('transform');
+  const [tool,setTool]=useState<'transform'|'enhance'|'ai'|'export'>(initialAiTool?'ai':'transform');
   const [original, setOriginal] = useState(false);
   const [objectOpen,setObjectOpen]=useState(false);
   const [cropOpen, setCropOpen] = useState(false);
@@ -46,6 +47,14 @@ export function PhotoEditorScreen({route}: Props) {
   useEffect(() => setFailed(false), [shown?.uri]);
   const disabled = busy || pickingBackground || !preview;
   const backgroundDisabled=disabled || failed || history.present.length>=40;
+  const initialShortcut=photoShortcut(initialAiTool);
+  const preparedShortcut=useRef(false);
+  const prefetch=editor.modelPreparation.prefetch;
+  useEffect(()=>{
+    if(!initialShortcut||!preview||busy||preparedShortcut.current||tool!=='ai')return;
+    preparedShortcut.current=true;
+    prefetch(initialShortcut.model);
+  },[initialShortcut,preview,busy,tool,prefetch]);
   async function chooseBackground() {
     if(backgroundDisabled) return;
     setPickingBackground(true); editor.setError(null);
@@ -105,11 +114,16 @@ export function PhotoEditorScreen({route}: Props) {
         <StudioButton title="Photo filters" disabled={disabled || !session || failed || history.present.length>=40} onPress={()=>{setOriginal(false);setFilterOpen(true);}}/>
 </>}
           {tool==='ai'&&<>
+        {initialShortcut&&<Text style={{color:colors.ai,fontWeight:'700'}}>Opened from: {initialShortcut.title}</Text>}
+        {([photoAiSection(initialAiTool),...(['enhance','background','eraser'] as const).filter(section=>section!==photoAiSection(initialAiTool))]).map(section=><React.Fragment key={section}>
+        {section==='enhance'&&<>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>AI super-resolution</Text>
         <Text style={{color:colors.textSecondary}}>On-device neural network · 3× resolution. Maximum input: 640 pixels per side. Use crop or resize first for larger images.</Text>
         {preview && Math.max(preview.width,preview.height)<=AI_MAX_SIDE && <Text style={{color:colors.textSecondary}}>Output: {preview.width*3} × {preview.height*3}</Text>}
         <StudioButton title="AI upscale 3×" disabled={disabled || failed || !preview || Math.max(preview.width,preview.height)>AI_MAX_SIDE || history.present.length>=40} onPress={()=>{setOriginal(false);void editor.apply({type:'aiUpscale'});}}/>
         <Text style={{color:colors.textSecondary}}>AI processing can take time on slower devices. Undo or show original to compare.</Text>
+        </>}
+        {section==='background'&&<>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>AI background removal</Text>
         <Text style={{color:colors.textSecondary}}>Detect the main subject on-device after one-time model setup. Choose transparency, a color or a photo. Undo before trying another background.</Text>
         <StudioButton title="Remove background (PNG)" disabled={backgroundDisabled} onPress={()=>{setOriginal(false);setFormat('png');void editor.apply({type:'aiBackground',mode:'transparent'});}}/>
@@ -118,10 +132,14 @@ export function PhotoEditorScreen({route}: Props) {
         <StudioButton title="Replace with selected color" disabled={backgroundDisabled} onPress={()=>{setOriginal(false);void editor.apply({type:'aiBackground',mode:'color',color:backgroundColor});}}/>
         <StudioButton title="Choose background photo" disabled={backgroundDisabled} onPress={()=>void chooseBackground()}/>
         <Text style={{color:colors.textSecondary}}>PNG preserves transparency. Background photos are center-cropped to fit the subject image.</Text>
+        </>}
+        {section==='eraser'&&<>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>AI object removal</Text>
         <Text style={{color:colors.textSecondary}}>Brush over an unwanted object. Input must be 64–1024 pixels per side; crop or resize larger photos first.</Text>
         <StudioButton title="AI Magic Eraser" disabled={disabled || failed || !preview || !supportsObjectRemoval(preview) || history.present.length>=40} onPress={()=>{setOriginal(false);editor.modelPreparation.prefetch('object-removal');setObjectOpen(true);}}/>
-</>}
+        </>}
+        </React.Fragment>)}
+          </>}
           {tool==='export'&&<>
         <Text style={[styles.heading,{color:colors.textPrimary}]}>Export to gallery</Text>
         <View style={styles.row}>
