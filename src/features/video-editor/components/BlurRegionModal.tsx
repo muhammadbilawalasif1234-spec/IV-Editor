@@ -1,3 +1,4 @@
+import {useVideoStudioTheme} from './videoStudioTheme';
 import React, {useRef, useState} from 'react';
 import {ActivityIndicator, Image, Modal, PanResponder, Pressable, StyleSheet, Text, View} from 'react-native';
 import type {LayoutChangeEvent, ViewStyle} from 'react-native';
@@ -31,6 +32,8 @@ function DragTarget(props: DragProps) {
 }
 
 export function BlurRegionModal({image, initial, onCancel, onApply}: Props) {
+  const c=useVideoStudioTheme();
+  const styles=regionStyles(c);
   const [viewport, setViewport] = useState<Size>({width: 0, height: 0});
   const [rect, setRect] = useState<CropRect>(()=>({...initial}));
   const [loaded, setLoaded] = useState(false);
@@ -65,13 +68,13 @@ export function BlurRegionModal({image, initial, onCancel, onApply}: Props) {
   const handleMark = (handle: CropHandle): ViewStyle => {
     const corner = handle.length === 2;
     if (corner) return {width: 16, height: 16,
-      borderColor: '#fff', borderTopWidth: handle.includes('n') ? 3 : 0,
+      borderColor: '#8EF8D6', borderTopWidth: handle.includes('n') ? 3 : 0,
       borderBottomWidth: handle.includes('s') ? 3 : 0,
       borderLeftWidth: handle.includes('w') ? 3 : 0,
       borderRightWidth: handle.includes('e') ? 3 : 0,
       position:'absolute', left: handle.includes('w') ? 0 : undefined, right: handle.includes('e') ? 0 : undefined,
       top: handle.includes('n') ? 0 : undefined, bottom: handle.includes('s') ? 0 : undefined};
-    return {width: handle === 'n' || handle === 's' ? 20 : 3, height: handle === 'n' || handle === 's' ? 3 : 20, backgroundColor: '#fff'};
+    return {width: handle === 'n' || handle === 's' ? 20 : 3, height: handle === 'n' || handle === 's' ? 3 : 20, backgroundColor: '#8EF8D6'};
   };
   return (
     <Modal visible animationType="fade" onRequestClose={onCancel} presentationStyle="fullScreen">
@@ -79,7 +82,7 @@ export function BlurRegionModal({image, initial, onCancel, onApply}: Props) {
         <SafeAreaView style={styles.root} edges={['top','bottom','left','right']}>
           <View style={styles.header}>
             <Pressable accessibilityRole="button" onPress={onCancel} style={styles.action}><Text style={styles.text}>Cancel</Text></Pressable>
-            <Text style={styles.title}>Select blur region</Text>
+            <Text style={styles.title}>Blur region</Text>
             <Pressable accessibilityRole="button" onPress={()=>{dragStart.current=null; update(fullCrop());}} style={styles.action}><Text style={styles.text}>Reset</Text></Pressable>
           </View>
           <View style={styles.viewport} onLayout={layout}>
@@ -102,24 +105,24 @@ export function BlurRegionModal({image, initial, onCancel, onApply}: Props) {
                 {handles.map(handle=>{const p=position(handle); return <DragTarget key={handle} handle={handle} style={box(p.x+touchMargin-handleSize/2,p.y+touchMargin-handleSize/2,handleSize,handleSize)} onStart={onStart} onMove={onMove} onEnd={onEnd}/>;})}
               </>}
             </View>}
-            {!loaded && !failed && <View pointerEvents="none" style={[StyleSheet.absoluteFill,styles.center]}><ActivityIndicator color="#fff"/></View>}
+            {!loaded && !failed && <View pointerEvents="none" style={[StyleSheet.absoluteFill,styles.center]}><ActivityIndicator color={c.primary}/></View>}
             {failed && <View pointerEvents="none" style={[StyleSheet.absoluteFill,styles.center]}><Text style={styles.text}>Unable to load video frame. Cancel and try again.</Text></View>}
           </View>
           <View style={styles.footer}>
             <Text style={styles.dimensions}>{Math.round((rect.right-rect.left)*100)}% width × {Math.round((rect.bottom-rect.top)*100)}% height</Text>
             <Text style={styles.hint}>Drag the corners or edges to resize. Drag inside to move.</Text>
-            <Pressable accessibilityRole="button" accessibilityState={{disabled:!ready}} disabled={!ready} onPress={apply} style={[styles.apply,!ready && styles.disabled]}><Text style={styles.title}>Use this region</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityState={{disabled:!ready}} disabled={!ready} onPress={apply} style={[styles.apply,!ready && styles.disabled]}><Text style={styles.applyText}>Use this region</Text></Pressable>
           </View>
         </SafeAreaView>
       </SafeAreaProvider>
     </Modal>
   );
 }
-const styles = StyleSheet.create({
-  root:{flex:1,backgroundColor:'#111318'}, header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:12,paddingVertical:8},
-  action:{padding:12}, text:{color:'#fff',fontSize:14}, title:{color:'#fff',fontSize:17,fontWeight:'600'},
+function regionStyles(c:ReturnType<typeof useVideoStudioTheme>){return StyleSheet.create({
+  root:{flex:1,backgroundColor:c.background}, header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:6,paddingVertical:2,gap:4},
+  action:{minHeight:48,minWidth:48,justifyContent:'center',paddingHorizontal:6}, text:{color:c.primary,fontSize:13,fontWeight:'600'}, title:{flex:1,textAlign:'center',color:c.textPrimary,fontSize:16,fontWeight:'700'},
   viewport:{flex:1,position:'relative',backgroundColor:'#08090b'}, center:{alignItems:'center',justifyContent:'center'},
-  shade:{backgroundColor:'rgba(0,0,0,0.65)'}, outline:{borderWidth:1,borderColor:'#fff'}, grid:{backgroundColor:'rgba(255,255,255,0.65)'},
-  footer:{padding:16,gap:10}, dimensions:{color:'#fff',textAlign:'center',fontWeight:'600'}, hint:{color:'#bbc2ca',textAlign:'center'},
-  apply:{backgroundColor:'#16834b',borderRadius:8,padding:14,alignItems:'center'}, disabled:{opacity:0.45},
-});
+  shade:{backgroundColor:'rgba(0,0,0,0.65)'}, outline:{borderWidth:1,borderColor:'#8EF8D6'}, grid:{backgroundColor:'rgba(255,255,255,0.65)'},
+  footer:{padding:6,gap:4}, dimensions:{color:c.textPrimary,textAlign:'center',fontWeight:'600'}, hint:{color:c.textSecondary,textAlign:'center',fontSize:12},
+  apply:{backgroundColor:c.primary,borderRadius:8,minHeight:48,justifyContent:'center',alignItems:'center',paddingHorizontal:8},applyText:{color:c.onPrimary,fontSize:14,fontWeight:'700'}, disabled:{opacity:0.45},
+});}

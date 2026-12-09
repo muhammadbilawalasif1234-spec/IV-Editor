@@ -1,0 +1,8 @@
+<resources>
+    <style name="IVLaunchTheme" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/iv_splash_background</item>
+        <item name="android:statusBarColor">#041411</item>
+        <item name="android:navigationBarColor">#041411</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

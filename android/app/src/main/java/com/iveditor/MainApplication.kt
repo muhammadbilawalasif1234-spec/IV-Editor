@@ -17,6 +17,7 @@ class MainApplication : Application(), ReactApplication {
         PackageList(this).packages.apply {
           add(com.iveditor.media.IVImageProcessorPackage())
           add(com.iveditor.media.IVVideoProcessorPackage())
+          add(com.iveditor.media.IVLaunchPreferencesPackage())
         },
     )
   }

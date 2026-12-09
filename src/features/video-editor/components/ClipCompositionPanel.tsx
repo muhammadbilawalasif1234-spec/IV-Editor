@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,StyleSheet,Text,View} from 'react-native';
 import {pickMedia} from '../../media-picker/pickMedia';
 import {inspectVideo} from '../services/VideoProcessor';
+import {useVideoStudioTheme} from './videoStudioTheme';
 import {TrimTimeline} from './TrimTimeline';
 import {defaultCut} from '../domain/cutSplit';
 import {formatTime,fullRange,type TrimRange} from '../domain/trimRange';
@@ -9,6 +10,8 @@ import {makeClip,moveClip,replaceSegment,setClipRange,totalClipDuration,validate
 
 type Props={mode:'merge'|'replace'; original:VideoClip; disabled:boolean; onPreview:(clip:VideoClip)=>void; onExport:(clips:readonly VideoClip[],canvas:OutputCanvas,label:string)=>void; onImportBusy:(busy:boolean)=>void};
 export function ClipCompositionPanel({mode,original,disabled,onPreview,onExport,onImportBusy}:Props){
+  const c=useVideoStudioTheme();
+  const styles=compositionStyles(c);
   const [clips,setClips]=useState<VideoClip[]>([original]);
   const [selected,setSelected]=useState(original.id);
   const [removed,setRemoved]=useState<TrimRange>(()=>original.durationMs>=2?defaultCut(original.durationMs):fullRange(original.durationMs));
@@ -34,7 +37,10 @@ export function ClipCompositionPanel({mode,original,disabled,onPreview,onExport,
     }catch(e){if(alive.current)setError(e instanceof Error?e.message:String(e));}
     finally{importLock.current=false;if(alive.current){setLoading(false);onImportBusy(false);}}
   };
-  const action=(label:string,fn:()=>void,off=false,active=false)=><Pressable key={label} accessibilityRole="button" accessibilityState={{disabled:blocked||off,selected:active}} disabled={blocked||off} onPress={fn} style={[styles.button,active&&styles.active,(blocked||off)&&styles.disabled]}><Text style={styles.text}>{label}</Text></Pressable>;
+  const action=(label:string,fn:()=>void,off=false,active=false)=>{
+    const filled=active||label.startsWith('Export');
+    return <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:blocked||off,selected:active}} disabled={blocked||off} onPress={fn} style={[styles.button,filled&&{backgroundColor:c.primary,borderColor:c.primary},(blocked||off)&&styles.disabled]}><Text style={[styles.text,filled&&{color:c.onPrimary}]}>{label}</Text></Pressable>;
+  };
   const reset=()=>{setError(null);if(mode==='merge'){setClips([original]);setSelected(original.id);}else{setReplacement(null);setRemoved(original.durationMs>=2?defaultCut(original.durationMs):fullRange(original.durationMs));}};
   return <View style={styles.root}>
     <Text style={styles.heading}>{mode==='merge'?'Merge video clips':'Replace a selected portion'}</Text>
@@ -52,20 +58,20 @@ export function ClipCompositionPanel({mode,original,disabled,onPreview,onExport,
         </View>
       </View>)}
       {current&&<><Text style={styles.heading}>Trim selected clip: {current.label}</Text>
-        <TrimTimeline durationMs={current.durationMs} range={current.range} disabled={blocked} onChange={r=>setClips(old=>old.map(c=>c.id===current.id?setClipRange(c,r):c))}/>
+        <TrimTimeline compact durationMs={current.durationMs} range={current.range} disabled={blocked} onChange={r=>setClips(old=>old.map(c=>c.id===current.id?setClipRange(c,r):c))}/>
         {action('Reset clip range',()=>setClips(old=>old.map(c=>c.id===current.id?setClipRange(c,fullRange(c.durationMs)):c)))}</>}
     </>:<>
       <Text style={styles.heading}>Original range to replace</Text>
-      <TrimTimeline mode="cut" durationMs={original.durationMs} range={removed} disabled={blocked} onChange={setRemoved}/>
+      <TrimTimeline compact mode="cut" durationMs={original.durationMs} range={removed} disabled={blocked} onChange={setRemoved}/>
       {action('Preview removed portion',()=>onPreview(setClipRange(original,removed)))}
       {action(replacement?'Choose another replacement':'Choose replacement video',()=>{void importClip();})}
       {replacement&&<><Text style={styles.heading}>{replacement.label}</Text>
-        <TrimTimeline durationMs={replacement.durationMs} range={replacement.range} disabled={blocked} onChange={r=>setReplacement(c=>c?setClipRange(c,r):null)}/>
+        <TrimTimeline compact durationMs={replacement.durationMs} range={replacement.range} disabled={blocked} onChange={r=>setReplacement(c=>c?setClipRange(c,r):null)}/>
         {action('Preview replacement',()=>onPreview(replacement))}
         {action('Remove replacement',()=>setReplacement(null))}
         <Text style={styles.hint}>Removed {formatTime(removed.endMs-removed.startMs)} · Inserted {formatTime(replacement.range.endMs-replacement.range.startMs)}. The output length changes if these differ.</Text></>}
     </>}
-    {loading&&<ActivityIndicator color="#fff"/>}
+    {loading&&<ActivityIndicator color={c.primary}/>}
     <Text style={styles.heading}>Output canvas</Text>
     <View style={styles.row}>{(['landscape','portrait','square'] as const).map(c=>action(c==='landscape'?'16:9 · 720p':c==='portrait'?'9:16 · 720p':'1:1 · 720p',()=>setCanvas(c),false,canvas===c))}</View>
     <Text style={styles.hint}>Fit entire frames, with black bars if needed. No stretching or cropping.</Text>
@@ -79,4 +85,6 @@ export function ClipCompositionPanel({mode,original,disabled,onPreview,onExport,
     {action('Reset this tool',reset)}
   </View>;
 }
-const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#172620',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:15},text:{color:'#fff',fontWeight:'600',fontSize:13},hint:{color:'#B3C6BB',fontSize:12},row:{flexDirection:'row',flexWrap:'wrap',gap:6},button:{paddingHorizontal:10,paddingVertical:10,minHeight:44,justifyContent:'center',borderRadius:6,backgroundColor:'#30483C'},active:{borderWidth:2,borderColor:'#A7F3C9'},disabled:{opacity:.45},clip:{gap:6,padding:10,borderRadius:8,backgroundColor:'#303640'},error:{color:'#ff9a9a'},track:{height:30,flexDirection:'row',gap:1,overflow:'hidden',borderRadius:4},segment:{minWidth:1},sequence:{flexDirection:'row',alignItems:'center',gap:6}});
+function compositionStyles(c:ReturnType<typeof useVideoStudioTheme>){return StyleSheet.create({
+  root:{gap:6,backgroundColor:c.surface,padding:6,borderRadius:10,borderWidth:1,borderColor:c.border},heading:{color:c.textPrimary,fontWeight:'700',fontSize:14},text:{color:c.textPrimary,fontWeight:'600',fontSize:12},hint:{color:c.textSecondary,fontSize:11},row:{flexDirection:'row',flexWrap:'wrap',gap:4},button:{paddingHorizontal:8,paddingVertical:4,minHeight:48,justifyContent:'center',borderRadius:8,backgroundColor:c.card,borderWidth:1,borderColor:c.border},active:{borderColor:c.primary,backgroundColor:c.selectedSurface},disabled:{opacity:.45},clip:{gap:4,padding:6,borderRadius:9,borderWidth:1,borderColor:c.border,backgroundColor:c.card},error:{color:c.error},track:{height:24,flexDirection:'row',gap:1,overflow:'hidden',borderRadius:5},segment:{minWidth:1},sequence:{flexDirection:'row',alignItems:'center',gap:4},
+});}

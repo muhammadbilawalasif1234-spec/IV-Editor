@@ -1,5 +1,7 @@
 import React,{useRef,useState,useMemo} from 'react';
-import {Button,Image,Modal,PanResponder,StyleSheet,Text,View} from 'react-native';
+import {Image,Modal,PanResponder,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {usePhotoStudioTheme} from './photoStudioTheme';
+import {PhotoStudioButton,PhotoToolButton} from './PhotoStudioControls';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {containFrame} from '../domain/cropGeometry';
 import {blankMask,maskGrid,maskRuns,paintSegment,objectRemovalOperation,type Point,type ObjectRemovalOperation} from '../domain/objectRemoval';
@@ -8,6 +10,7 @@ import type {Size} from '../domain/photoOperations';
 
 type Props={image:ImageResult;preparationNotice?:React.ReactNode;onCancel:()=>void;onApply:(op:ObjectRemovalOperation)=>void};
 export function ObjectRemovalModal({image,preparationNotice,onCancel,onApply}:Props){
+  const c=usePhotoStudioTheme();const styles=makeStyles(c);
   const grid=useMemo(()=>maskGrid(image),[image]);
   const [viewport,setViewport]=useState<Size>({width:0,height:0});
   const [mask,setMask]=useState(()=>blankMask(image));const current=useRef(mask);
@@ -43,24 +46,29 @@ export function ObjectRemovalModal({image,preparationNotice,onCancel,onApply}:Pr
   function apply(){if(!ready||drawing||applying.current)return;try{const op=objectRemovalOperation(image,current.current);applying.current=true;onApply(op);}catch(e){setError(e instanceof Error?e.message:String(e));}}
   return <Modal visible animationType="fade" onRequestClose={onCancel} presentationStyle="fullScreen">
     <SafeAreaProvider><SafeAreaView style={styles.root} edges={['top','bottom','left','right']}>
-      <View style={styles.row}><Button color="#17683E" title="Cancel" onPress={onCancel}/><Text style={styles.title}>AI Object Removal</Text><Button color="#17683E" title="Clear" disabled={drawing||!count} onPress={()=>{checkpoint();update(blankMask(image));setError('');}}/></View>
-      {preparationNotice}
-      <Text style={styles.text}>Brush over the unwanted object and its shadow. Red areas will be reconstructed.</Text>
-      <View style={styles.viewport} onLayout={e=>{drag.current=null;setDrawing(false);setViewport(e.nativeEvent.layout);}}>
+      <View style={styles.header}><PhotoToolButton title="Cancel" icon="back" compact onPress={onCancel}/><Text style={styles.title} accessibilityRole="header">Magic Eraser</Text><Pressable accessibilityRole="button" accessibilityLabel="Remove selected object (AI)" accessibilityState={{disabled:!ready||drawing||!count||count>mask.length*.85}} disabled={!ready||drawing||!count||count>mask.length*.85} onPress={apply} style={[styles.apply,(!ready||drawing||!count||count>mask.length*.85)&&{opacity:.45}]}><Text style={{color:c.onPrimary,fontWeight:'700',fontSize:12}}>Remove</Text></Pressable></View>
+      <View testID="magic-eraser-canvas" style={styles.viewport} onLayout={e=>{drag.current=null;setDrawing(false);setViewport(e.nativeEvent.layout);}}>
         {frame.width>0&&frame.height>0&&<View style={{position:'absolute',left:frame.x,top:frame.y,width:frame.width,height:frame.height,overflow:'hidden'}}>
           <Image source={{uri:image.uri}} style={StyleSheet.absoluteFill} resizeMode="contain" onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)}/>
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>{runs.map(run=><View key={`${run.y}:${run.x}`} style={{position:'absolute',left:run.x/grid.width*frame.width,top:run.y/grid.height*frame.height,width:run.length/grid.width*frame.width,height:frame.height/grid.height,backgroundColor:'rgba(255,55,65,0.48)'}}/>)}</View>
           <View collapsable={false} style={StyleSheet.absoluteFill} {...responder.panHandlers}/>
         </View>}
       </View>
-      {failed&&<Text style={styles.error}>Image preview could not be loaded.</Text>}
-      <Text style={styles.text}>Brush mode: {erase?'Restore selection':'Select object'} · {Math.round(count/mask.length*100)}% selected</Text>
-      <View style={styles.row}><Button color="#17683E" title={erase?'Select object':'Select object ✓'} disabled={drawing} onPress={()=>setErase(false)}/><Button color="#17683E" title={erase?'Restore ✓':'Restore'} disabled={drawing} onPress={()=>setErase(true)}/><Button color="#17683E" title="Undo stroke" disabled={drawing||!history.length} onPress={undo}/></View>
-      <View style={styles.row}>{[2,4,7].map((r,i)=><Button color="#17683E" key={r} title={['Small','Medium','Large'][i]+(r===radius?' ✓':'')} disabled={drawing} onPress={()=>setRadius(r)}/>)}</View>
-      {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      <Button color="#17683E" title="Remove selected object (AI)" disabled={!ready||drawing||!count||count>mask.length*.85} onPress={apply}/>
-      <Text style={styles.text}>AI processing runs offline after model setup. Leave surrounding context unselected.</Text>
+      <View style={styles.meta}><Text style={styles.text}>{erase?'Restore selection':'Select object'} · {Math.round(count/mask.length*100)}% selected</Text><Text style={styles.text}>Brush: {radius===2?'Small':radius===4?'Medium':'Large'}</Text></View>
+      <ScrollView testID="magic-eraser-controls" style={{flexGrow:0,maxHeight:'28%'}} contentContainerStyle={styles.dock} keyboardShouldPersistTaps="handled">
+        {preparationNotice}
+        {failed&&<Text accessibilityRole="alert" style={styles.error}>Image preview could not be loaded.</Text>}
+        {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{flexGrow:0}} contentContainerStyle={styles.row}>
+          <PhotoStudioButton title="Select object" selected={!erase} disabled={drawing} onPress={()=>setErase(false)}/>
+          <PhotoStudioButton title="Restore" selected={erase} disabled={drawing} onPress={()=>setErase(true)}/>
+          <PhotoToolButton title="Undo stroke" shortLabel="Undo" icon="undo" disabled={drawing||!history.length} onPress={undo}/>
+          <PhotoStudioButton title="Clear" disabled={drawing||!count} onPress={()=>{checkpoint();update(blankMask(image));setError('');}}/>
+        </ScrollView>
+        <View style={styles.row}><Text style={styles.text}>Brush size</Text>{[2,4,7].map((r,i)=><View style={{flex:1,minWidth:58}} key={r}><PhotoStudioButton title={['Small','Medium','Large'][i]} selected={r===radius} disabled={drawing} onPress={()=>setRadius(r)}/></View>)}</View>
+        <Text style={styles.text}>Brush over the object and its shadow. Red marks show the selected area. Leave surrounding context unselected.</Text>
+      </ScrollView>
     </SafeAreaView></SafeAreaProvider>
   </Modal>;
 }
-const styles=StyleSheet.create({root:{flex:1,backgroundColor:'#101615',padding:12,gap:12},viewport:{flex:1,minHeight:100,backgroundColor:'#090F0D'},row:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:5},title:{color:'#fff',fontWeight:'600',fontSize:17},text:{color:'#d6d8dd',fontSize:13},error:{color:'#ff9292'}});
+const makeStyles=(c:ReturnType<typeof usePhotoStudioTheme>)=>StyleSheet.create({root:{flex:1,backgroundColor:c.background,padding:5,gap:3},header:{flexDirection:'row',alignItems:'center',gap:4,borderBottomColor:c.border,borderBottomWidth:1},viewport:{flex:1,minHeight:0,backgroundColor:'#090F0D',borderRadius:12,borderWidth:1,borderColor:c.border,overflow:'hidden'},row:{flexDirection:'row',alignItems:'center',gap:4},title:{color:c.textPrimary,fontWeight:'700',fontSize:16,flex:1},text:{color:c.textSecondary,fontSize:12},error:{color:c.error,fontSize:12},apply:{minHeight:48,minWidth:64,paddingHorizontal:8,backgroundColor:c.primary,borderRadius:11,alignItems:'center',justifyContent:'center'},meta:{flexDirection:'row',justifyContent:'space-between',flexWrap:'wrap',gap:4,paddingHorizontal:3},dock:{backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:12,padding:5,gap:4}});

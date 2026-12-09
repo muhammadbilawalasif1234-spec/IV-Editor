@@ -1,6 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {ActivityIndicator,Pressable,StyleSheet,Text,View} from 'react-native';
+import {ActivityIndicator,Pressable,Text,View} from 'react-native';
 import {AdjustmentSlider} from '../../photo-editor/components/AdjustmentSlider';
+import {useVideoStudioTheme} from './videoStudioTheme';
+import {videoToolStyles} from './videoToolStyles';
 import {TrimTimeline} from './TrimTimeline';
 import {BlurRegionModal} from './BlurRegionModal';
 import {fullRange,formatTime,type TrimRange} from '../domain/trimRange';
@@ -9,6 +11,8 @@ import {blurFrame} from '../services/VideoProcessor';
 type Frame={uri:string;width:number;height:number};
 type Props={uri:string;durationMs:number;disabled:boolean;onOriginal:()=>void;onPreview:(range:TrimRange)=>void;onExport:(s:BlurSettings)=>void;onRegionBusy:(busy:boolean)=>void};
 export function VideoBlurPanel({uri,durationMs,disabled,onOriginal,onPreview,onExport,onRegionBusy}:Props){
+ const c=useVideoStudioTheme();
+ const styles=videoToolStyles(c);
   const [range,setRange]=useState(()=>fullRange(durationMs));
   const [region,setRegion]=useState<BlurRegion>(fullRegion);
   const [strength,setStrength]=useState(65);
@@ -27,23 +31,22 @@ export function VideoBlurPanel({uri,durationMs,disabled,onOriginal,onPreview,onE
     finally{if(mounted.current)setLoading(false);}
   };
   const blocked=disabled||loading||!!frame;
-  const action=(label:string,fn:()=>void)=><Pressable accessibilityRole="button" disabled={blocked} onPress={fn} style={[styles.button,blocked&&{opacity:.45}]}><Text style={styles.buttonText}>{label}</Text></Pressable>;
+  const action=(label:string,fn:()=>void,primary=false,selected=false,caption=label)=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:blocked,selected}} disabled={blocked} onPress={fn} style={[styles.button,(primary||selected)&&styles.active,blocked&&styles.disabled]}><Text style={[styles.text,(primary||selected)&&styles.activeText]}>{caption}</Text></Pressable>;
   const whole=region.left===0&&region.top===0&&region.right===1&&region.bottom===1;
   return <View style={styles.root}>
-    <Text style={styles.heading}>Selective video blur</Text>
-    <Text style={styles.hint}>Choose when blur starts and ends. The entire original video is exported, with its original sound.</Text>
-    <TrimTimeline durationMs={durationMs} range={range} disabled={blocked} onChange={r=>{setRange(r);onOriginal();}}/>
+    <View style={styles.row}><Text style={[styles.heading,{flex:1,minWidth:90}]}>Selective blur</Text>{action('Export blurred MP4',()=>onExport({range,region,strength}),true,false,'Export MP4')}</View>
+    <Text style={styles.hint}>Full video output · Original sound retained.</Text>
+    <TrimTimeline compact selectionLabel="Range to blur" durationMs={durationMs} range={range} disabled={blocked} onChange={r=>{setRange(r);onOriginal();}}/>
     <Text style={styles.hint}>Blur: {formatTime(range.startMs)} – {formatTime(range.endMs)} · Reference frame: {formatTime(framePosition(range,durationMs))}</Text>
     <View style={styles.row}>{action('Preview original range',()=>onPreview(range))}{action('Full duration',()=>{setRange(fullRange(durationMs));onOriginal();})}</View>
-    <Text style={styles.heading}>Blur region</Text>
-    <View style={styles.row}>{action('Select region',()=>{void selectRegion();})}{action('Entire frame',()=>setRegion(fullRegion()))}</View>
-    {loading&&<ActivityIndicator color="#fff"/>}
+    <View style={styles.section}><Text style={styles.heading}>Blur region</Text>
+    <View style={styles.row}>{action('Select region',()=>{void selectRegion();})}{action('Entire frame',()=>setRegion(fullRegion()),false,whole)}</View>
+    {loading&&<ActivityIndicator color={c.primary}/>}
     <Text style={styles.hint}>{whole?'Entire frame selected':`Selected area: ${Math.round((region.right-region.left)*100)}% width × ${Math.round((region.bottom-region.top)*100)}% height`}</Text>
-    <AdjustmentSlider label="Blur strength" min={1} value={strength} disabled={blocked} onStart={()=>{}} onChange={setStrength} onEnd={setStrength}/>
+    <AdjustmentSlider compact label="Blur strength" min={1} value={strength} disabled={blocked} onStart={()=>{}} onChange={setStrength} onEnd={setStrength}/></View>
     <Text style={styles.hint}>The box stays fixed in the video. It does not follow moving subjects. The actual blur is visible in the exported MP4; the pre-export preview is the original video.</Text>
-    {action('Export blurred MP4',()=>onExport({range,region,strength}))}
-    {error&&<Text selectable style={{color:'#ff9898'}}>{error}</Text>}
+
+    {error&&<Text selectable style={styles.error}>{error}</Text>}
     {frame&&<BlurRegionModal image={frame} initial={region} onCancel={close} onApply={r=>{setRegion(r);close();}}/>}
   </View>;
 }
-const styles=StyleSheet.create({root:{gap:10,backgroundColor:'#172620',padding:12,borderRadius:10},heading:{color:'#fff',fontWeight:'700',fontSize:15},hint:{color:'#B3C6BB',fontSize:12},row:{flexDirection:'row',flexWrap:'wrap',gap:6},button:{padding:12,minHeight:44,justifyContent:'center',borderRadius:6,backgroundColor:'#30483C'},buttonText:{color:'#fff',fontWeight:'600',fontSize:13}});

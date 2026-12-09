@@ -8,6 +8,12 @@ import android.widget.Toast
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
+import android.text.TextUtils
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -49,6 +55,11 @@ class LiveFaceCameraActivity : ComponentActivity() {
     private var videoMode = false
     private var videoJob: ArVideoRecording? = null
     private lateinit var videoModeButton: Button
+    private lateinit var photoModeButton: Button
+    private lateinit var captureHint: TextView
+    private lateinit var trackingToggle: Button
+    private lateinit var makeupToggle: Button
+    private lateinit var detailsScroll: ScrollView
     private lateinit var recordButton: Button
     private lateinit var cancelVideoButton: Button
     private lateinit var videoStatus: TextView
@@ -129,17 +140,54 @@ class LiveFaceCameraActivity : ComponentActivity() {
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
     private fun allowed() = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-    private fun text(value: String, size: Float) = TextView(this).apply { text = value; textSize = size; setTextColor(Color.WHITE) }
+    private val mint = Color.rgb(142,248,214)
+    private val border = Color.rgb(54,124,102)
+    private fun text(value: String, size: Float) = TextView(this).apply {
+        text = value; textSize = size; setTextColor(Color.rgb(245,250,248))
+    }
+    private fun shape(color: Int, radius: Int = 14, stroke: Int = border) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat(); setStroke(dp(1), stroke)
+    }
+    private fun gradient(top: Int, bottom: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top,bottom))
+    private fun chipBackground() = StateListDrawable().apply {
+        addState(intArrayOf(-android.R.attr.state_enabled), shape(Color.rgb(30,47,43), 14, Color.rgb(49,67,61)))
+        addState(intArrayOf(android.R.attr.state_pressed), shape(Color.rgb(31,100,77), 14, mint))
+        addState(intArrayOf(android.R.attr.state_selected), shape(Color.rgb(22,91,70), 14, mint))
+        addState(intArrayOf(), shape(Color.argb(225,11,38,33)))
+    }
     private fun button(label: String, click: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; textSize = 14f; minHeight = dp(48)
-        setTextColor(Color.WHITE)
-        backgroundTintList = android.content.res.ColorStateList(
-            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-            intArrayOf(Color.rgb(57,76,66), Color.rgb(32,45,40)))
+        text = label; isAllCaps = false; textSize = 13f; minHeight = dp(48); minimumHeight = dp(48)
+        minWidth = dp(48); minimumWidth = dp(48); setPadding(dp(12), 0, dp(12), 0)
+        setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(Color.rgb(157,178,169), Color.WHITE)))
+        backgroundTintList = null; background = chipBackground()
         setOnClickListener { click() }
     }
+    private fun captureBackground(video: Boolean): StateListDrawable {
+        fun ring(fill: Int, edge: Int): LayerDrawable {
+            val outer = shape(Color.argb(210,4,20,17), 40, edge)
+            val inner = shape(fill, 40, fill)
+            return LayerDrawable(arrayOf(outer, inner)).apply { setLayerInset(1,dp(5),dp(5),dp(5),dp(5)) }
+        }
+        val fill = if(video) Color.rgb(237,81,88) else mint
+        return StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled),ring(Color.rgb(65,84,77),Color.rgb(112,132,125)))
+            addState(intArrayOf(android.R.attr.state_pressed),ring(Color.WHITE,mint))
+            addState(intArrayOf(),ring(fill,Color.WHITE))
+        }
+    }
+    private fun captureButton(video: Boolean, click: () -> Unit) = button(if(video) "Record video" else "Capture photo", click).apply {
+        background = captureBackground(video); setPadding(0,0,0,0); textSize = 24f
+        setTextColor(if(video) Color.WHITE else Color.rgb(4,20,17)); isEnabled = false
+    }
     private fun toggle(label: String, initial: Boolean, changed: (Boolean) -> Unit) = CheckBox(this).apply {
-        text = label; setTextColor(Color.WHITE); isChecked = initial; setOnCheckedChangeListener { _, value -> changed(value) }
+        text = label; textSize = 13f; minHeight = dp(48); setTextColor(Color.WHITE); isChecked = initial
+        buttonTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(mint,Color.rgb(174,198,187)))
+        setOnCheckedChangeListener { _, value -> changed(value) }
+    }
+    private fun selectMode(video: Boolean) {
+        if (video == videoMode || photoBusy || videoJob != null || pendingCapture != null) return
+        videoMode = video
+        stopCamera(); if (allowed()) startCamera() else showPermission()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -148,17 +196,27 @@ class LiveFaceCameraActivity : ComponentActivity() {
         videoMode = savedInstanceState?.getBoolean("videoMode", false) ?: false
         recordAudio = savedInstanceState?.getBoolean("recordAudio", true) ?: true
         permissionAsked = savedInstanceState?.getBoolean("asked", false) ?: false
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(16, 22, 21))
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        // The preview and tracking overlay share the same full-size frame. Chrome is
+        // a sibling layer, never part of preview.bitmap or the saved AR render.
+        val chrome = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10),dp(6),dp(10),dp(10))
+            background = gradient(Color.argb(235,4,20,17),Color.TRANSPARENT)
         }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(6)) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(4)) }
         header.addView(button("Back") { finish() })
-        header.addView(text("AR Studio", 20f).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            addView(text("IVEditor", 20f).apply { setTextColor(mint); setTypeface(null,Typeface.BOLD) })
+            addView(text("AR STUDIO", 10f).apply { letterSpacing = .12f })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         switchCamera = button("Flip") {
             if (!photoBusy && videoJob == null && hasFront && hasRear) { front = !front; stopCamera(); startCamera() }
         }.apply { isEnabled = false; contentDescription = "Switch front or rear camera" }
         header.addView(switchCamera)
-        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+        top.addView(header, LinearLayout.LayoutParams(-1, -2))
         val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         preview = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -178,56 +236,88 @@ class LiveFaceCameraActivity : ComponentActivity() {
         }
         frame.addView(preview, FrameLayout.LayoutParams(-1, -1))
         frame.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(10)); setBackgroundColor(Color.rgb(26,36,33)) }
-        status = text("Starting camera…", 15f).apply { minHeight = dp(34); gravity = Gravity.CENTER_VERTICAL }
-        status.setPadding(dp(12),dp(4),dp(12),dp(4))
-        root.addView(status, LinearLayout.LayoutParams(-1, -2))
-        val switches = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        switches.addView(toggle("Boxes", overlay.showBoxes) { overlay.showBoxes = it }, LinearLayout.LayoutParams(0, -2, 1f))
-        switches.addView(toggle("Landmarks", overlay.showPoints) { overlay.showPoints = it }, LinearLayout.LayoutParams(0, -2, 1.2f))
-        switches.addView(toggle("Eye guide", overlay.showEyeGuide) { overlay.showEyeGuide = it }, LinearLayout.LayoutParams(0, -2, 1.1f))
-        controls.addView(switches)
-        controls.addView(toggle("Smooth tracking", overlay.smoothTracking) { overlay.smoothTracking = it })
-        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val filterButtons = mutableMapOf<ArFilter, Button>()
-        val selectedLabel = text("Filter: ${overlay.filter.label}", 13f)
+        root.addView(frame, FrameLayout.LayoutParams(-1, -1))
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8),dp(4),dp(8),dp(4))
+            background = gradient(Color.TRANSPARENT,Color.argb(250,4,20,17))
+        }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        status = text("Starting camera…", 12f).apply {
+            gravity = Gravity.CENTER; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(10),dp(5),dp(10),dp(5)); background = shape(Color.argb(205,4,20,17),16)
+            // Keep the complete status available to accessibility even when visually truncated.
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        top.addView(status, LinearLayout.LayoutParams(-1,-2))
+        action = button("Enable camera") { requestOrRetry() }.apply { visibility = View.GONE }
+        top.addView(action, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(4) })
+        val trackingPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        trackingPanel.addView(toggle("Face boxes", overlay.showBoxes) { overlay.showBoxes = it })
+        trackingPanel.addView(toggle("Landmarks", overlay.showPoints) { overlay.showPoints = it })
+        trackingPanel.addView(toggle("Eye guide", overlay.showEyeGuide) { overlay.showEyeGuide = it })
+        trackingPanel.addView(toggle("Smooth tracking", overlay.smoothTracking) { overlay.smoothTracking = it })
+        audioToggle = toggle("Record video audio", recordAudio) { recordAudio = it }
+        trackingPanel.addView(audioToggle)
+        trackingPanel.addView(text("On-device AR • Photos use preview resolution.",12f))
+        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+        val filterButtons = mutableMapOf<ArFilter, ArPreviewTile>()
+        val selectedLabel = text("Filter: ${overlay.filter.label}", 12f).apply {
+            gravity = Gravity.CENTER; setTextColor(mint); setTypeface(null, Typeface.BOLD)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val lensScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            addView(filterRow, FrameLayout.LayoutParams(-2,-2))
+        }
+        fun revealLens(view: View, animate: Boolean) {
+            lensScroll.post {
+                val target = (view.left + view.width / 2 - lensScroll.width / 2).coerceAtLeast(0)
+                if (animate) lensScroll.smoothScrollTo(target, 0) else lensScroll.scrollTo(target, 0)
+            }
+        }
         fun refreshFilters() {
             selectedLabel.text = "Filter: ${overlay.filter.label}"
             filterButtons.forEach { (filter, view) ->
                 view.isSelected = filter == overlay.filter
-                view.backgroundTintList = android.content.res.ColorStateList.valueOf(if (view.isSelected) Color.rgb(23,104,62) else Color.rgb(32,45,40))
-                view.setTextColor(Color.WHITE)
                 view.contentDescription = filter.label + if (view.isSelected) ", selected" else ""
             }
         }
         for (filter in ArFilter.entries) {
-            val chip = button(filter.label) { overlay.filter = filter; refreshFilters(); refreshShutter() }
+            val chip = ArPreviewTile(this, filter.label, ArLensThumbnailDrawable(filter), 58) {
+                overlay.filter = filter; refreshFilters(); refreshShutter()
+                filterButtons[filter]?.let { revealLens(it, true) }
+            }.apply {
+                if (Build.VERSION.SDK_INT >= 26) tooltipText = filter.label
+            }
             filterButtons[filter] = chip
-            filterRow.addView(chip, LinearLayout.LayoutParams(-2,-2).apply { marginEnd = dp(4) })
+            filterRow.addView(chip, LinearLayout.LayoutParams(dp(74),-2).apply { marginEnd = dp(2) })
         }
         controls.addView(selectedLabel)
-        controls.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(filterRow, FrameLayout.LayoutParams(-2,-2))
-        }, LinearLayout.LayoutParams(-1,-2))
+        controls.addView(lensScroll, LinearLayout.LayoutParams(-1,-2))
+        lensScroll.post { filterButtons[this@LiveFaceCameraActivity.overlay.filter]?.let { revealLens(it, false) } }
         refreshFilters()
         val makeupPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val makeupToggle = button("Makeup controls") {
-            makeupPanel.visibility = if (makeupPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }
-        controls.addView(makeupToggle)
-        makeupPanel.visibility = if (savedInstanceState?.getBoolean("makeupExpanded", false) == true) View.VISIBLE else View.GONE
+        val makeupExpanded = savedInstanceState?.getBoolean("makeupExpanded",false) == true
+        makeupPanel.visibility = if(makeupExpanded) View.VISIBLE else View.GONE
+        trackingPanel.visibility = View.GONE
         makeupPanel.id = MAKEUP_PANEL_ID
-        val strengthLabel = text("Makeup intensity: ${overlay.makeupStrength}%", 13f)
-        makeupPanel.addView(strengthLabel)
+        val intensityRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        intensityRow.addView(text("Makeup intensity", 13f).apply { setTypeface(null,Typeface.BOLD) }, LinearLayout.LayoutParams(0,-2,1f))
+        val strengthLabel = text("${overlay.makeupStrength}%", 13f).apply { setTextColor(mint); setTypeface(null,Typeface.BOLD) }
+        intensityRow.addView(strengthLabel)
+        makeupPanel.addView(intensityRow)
         makeupPanel.addView(SeekBar(this).apply {
             max = 100; progress = this@LiveFaceCameraActivity.overlay.makeupStrength
             contentDescription = "Makeup intensity"
+            progressTintList = ColorStateList.valueOf(mint); thumbTintList = ColorStateList.valueOf(mint)
+            progressBackgroundTintList = ColorStateList.valueOf(border); minHeight = dp(48)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     this@LiveFaceCameraActivity.overlay.makeupStrength = progress
-                    strengthLabel.text = "Makeup intensity: ${this@LiveFaceCameraActivity.overlay.makeupStrength}%"
+                    strengthLabel.text = "${this@LiveFaceCameraActivity.overlay.makeupStrength}%"
                     refreshShutter()
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
@@ -239,59 +329,112 @@ class LiveFaceCameraActivity : ComponentActivity() {
         makeupSwitches.addView(toggle("Lip tint", overlay.showLipTint) { overlay.showLipTint = it; refreshShutter() }, LinearLayout.LayoutParams(0,-2,1f))
         makeupPanel.addView(makeupSwitches)
         val toneRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        val toneButtons=mutableMapOf<ArMakeupGeometry.Tone,Button>()
+        val toneButtons=mutableMapOf<ArMakeupGeometry.Tone,ArPreviewTile>()
         fun refreshTones() {
             toneButtons.forEach { (tone, chip) ->
                 chip.isSelected=tone==overlay.makeupTone
-                chip.backgroundTintList=android.content.res.ColorStateList.valueOf(if(chip.isSelected) Color.rgb(23,104,62) else Color.rgb(32,45,40))
-                chip.setTextColor(Color.WHITE)
                 chip.contentDescription=tone.label + if(chip.isSelected) ", selected" else ""
             }
         }
         for(tone in ArMakeupGeometry.Tone.entries) {
-            val chip=button(tone.label) { overlay.makeupTone=tone; refreshTones() }
-            toneButtons[tone]=chip; toneRow.addView(chip,LinearLayout.LayoutParams(0,-2,1f))
+            fun swatch(edge: Int, width: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(tone.blush or Color.BLACK, tone.lips or Color.BLACK)).apply {
+                shape = GradientDrawable.OVAL; setStroke(dp(width), edge)
+            }
+            val artwork = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_selected), swatch(mint,3))
+                addState(intArrayOf(), swatch(Color.argb(220,255,255,255),1))
+            }
+            val chip=ArPreviewTile(this,tone.label,artwork,32) { overlay.makeupTone=tone; refreshTones() }
+            toneButtons[tone]=chip; toneRow.addView(chip,LinearLayout.LayoutParams(0,-2,1f).apply {
+                if (tone != ArMakeupGeometry.Tone.entries.last()) marginEnd = dp(4)
+            })
         }
         makeupPanel.addView(toneRow);refreshTones()
         makeupPanel.addView(text("Decorative color overlays; not skin smoothing.",12f))
-        controls.addView(makeupPanel)
-        controls.addView(text("On-device AR • Photos use preview resolution.", 12f))
-        audioToggle = toggle("Record audio (video)", recordAudio) { recordAudio = it }
-        controls.addView(audioToggle)
-        action = button("Enable camera") { requestOrRetry() }
-        root.addView(action, LinearLayout.LayoutParams(-1, -2))
-        val controlsScroll = object : ScrollView(this) {
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(8),dp(4),dp(8),dp(4))
+            addView(trackingPanel); addView(makeupPanel)
+        }
+        detailsScroll = object : ScrollView(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val available = View.MeasureSpec.getSize(heightMeasureSpec)
-                val screenCap = (resources.displayMetrics.heightPixels * .46f).toInt().coerceAtLeast(dp(100))
+                val viewportHeight = root.height.takeIf { it > 0 }?.minus(root.paddingTop + root.paddingBottom)
+                    ?: resources.displayMetrics.heightPixels
+                val screenCap = minOf((viewportHeight * .22f).toInt(), viewportHeight - dp(300)).coerceAtLeast(dp(48))
                 val cap = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED) screenCap else minOf(available,screenCap)
                 super.onMeasure(widthMeasureSpec,View.MeasureSpec.makeMeasureSpec(cap,View.MeasureSpec.AT_MOST))
             }
-        }.apply { isFillViewport = false; addView(controls, FrameLayout.LayoutParams(-1,-2)) }
-        shutter = button("Capture photo") { capturePhoto() }.apply { isEnabled = false; backgroundTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(Color.rgb(57,76,66),Color.rgb(23,104,62))) }
-        root.addView(shutter, LinearLayout.LayoutParams(-1,-2))
-        videoModeButton = button("Switch to video mode") {
-            if (!photoBusy && videoJob == null) {
-                pendingCapture = null
-                videoMode = !videoMode
-                stopCamera(); if (allowed()) startCamera() else showPermission()
-            }
+        }.apply {
+            background = shape(Color.argb(235,11,38,33),18,mint); isFillViewport = false
+            addView(details, FrameLayout.LayoutParams(-1,-2))
+            visibility = if(makeupExpanded) View.VISIBLE else View.GONE
         }
-        root.addView(videoModeButton,LinearLayout.LayoutParams(-1,-2))
-        videoStatus = text("Record 1–5s. Effects rendered after Stop.",13f).apply { gravity=Gravity.CENTER; visibility=View.GONE }
-        root.addView(videoStatus,LinearLayout.LayoutParams(-1,-2))
-        val recordingRow = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        recordButton = button("Record video") {
+        trackingToggle = button("Tracking") { }.apply { setPadding(dp(4),0,dp(4),0) }
+        makeupToggle = button("Makeup") { }.apply { setPadding(dp(4),0,dp(4),0) }
+        fun showPanel(panel: View) {
+            val opening = panel.visibility != View.VISIBLE
+            trackingPanel.visibility = if(opening && panel === trackingPanel) View.VISIBLE else View.GONE
+            makeupPanel.visibility = if(opening && panel === makeupPanel) View.VISIBLE else View.GONE
+            trackingToggle.isSelected = trackingPanel.visibility == View.VISIBLE
+            makeupToggle.isSelected = makeupPanel.visibility == View.VISIBLE
+            detailsScroll.visibility = if(opening) View.VISIBLE else View.GONE
+            if(opening) detailsScroll.scrollTo(0,0)
+        }
+        trackingToggle.setOnClickListener { showPanel(trackingPanel) }
+        makeupToggle.setOnClickListener { showPanel(makeupPanel) }
+        makeupToggle.isSelected = makeupExpanded
+        controls.addView(detailsScroll,LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(4) })
+        controlsArea = controls
+
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            background = shape(Color.argb(220,4,20,17),28,border)
+            setPadding(dp(2),dp(2),dp(2),dp(2))
+        }
+        fun modeButton(label: String, video: Boolean) = button(label) { selectMode(video) }.apply {
+            background = StateListDrawable().apply {
+                addState(intArrayOf(-android.R.attr.state_enabled),shape(Color.rgb(30,47,43)))
+                addState(intArrayOf(android.R.attr.state_selected),shape(mint,18,mint))
+                addState(intArrayOf(),shape(Color.argb(225,11,38,33),18))
+            }
+            setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf(android.R.attr.state_selected),intArrayOf()),intArrayOf(Color.rgb(157,178,169),Color.rgb(4,20,17),Color.WHITE)))
+        }
+        photoModeButton = modeButton("Photo",false)
+        videoModeButton = modeButton("Video",true)
+        modeRow.addView(photoModeButton,LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd = dp(4) })
+        modeRow.addView(videoModeButton,LinearLayout.LayoutParams(0,-2,1f))
+        dock.addView(modeRow,LinearLayout.LayoutParams(dp(208),-2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(2) })
+        videoStatus = text("Record 1–5s. Effects rendered after Stop.",12f).apply { gravity=Gravity.CENTER; visibility=View.GONE; maxLines=2; ellipsize=TextUtils.TruncateAt.END }
+        dock.addView(videoStatus,LinearLayout.LayoutParams(-1,-2))
+        val captureRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val leftCapture = FrameLayout(this)
+        val centerCapture = FrameLayout(this)
+        val rightCapture = FrameLayout(this)
+        shutter = captureButton(false) { capturePhoto() }
+        recordButton = captureButton(true) {
             val job=videoJob
             if(job!=null) { job.stop(); refreshShutter() } else captureVideo()
-        }.apply { isEnabled=false }
-        cancelVideoButton=button("Cancel video") { videoJob?.cancel(); refreshShutter() }.apply { isEnabled=false }
-        recordingRow.addView(recordButton,LinearLayout.LayoutParams(0,-2,1f))
-        recordingRow.addView(cancelVideoButton,LinearLayout.LayoutParams(0,-2,1f))
-        root.addView(recordingRow,LinearLayout.LayoutParams(-1,-2))
-        controlsArea=controlsScroll
+        }
+        cancelVideoButton = button("Cancel") { videoJob?.cancel(); refreshShutter() }.apply { isEnabled=false; visibility=View.GONE }
+        leftCapture.addView(trackingToggle,FrameLayout.LayoutParams(-1,-2,Gravity.CENTER))
+        centerCapture.addView(shutter,FrameLayout.LayoutParams(dp(66),dp(66),Gravity.CENTER))
+        centerCapture.addView(recordButton,FrameLayout.LayoutParams(dp(66),dp(66),Gravity.CENTER))
+        rightCapture.addView(makeupToggle,FrameLayout.LayoutParams(-1,-2,Gravity.CENTER))
+        rightCapture.addView(cancelVideoButton,FrameLayout.LayoutParams(-1,-2,Gravity.CENTER))
+        captureRow.addView(leftCapture,LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd = dp(12) })
+        captureRow.addView(centerCapture,LinearLayout.LayoutParams(dp(66),dp(66)))
+        captureRow.addView(rightCapture,LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(12) })
+        dock.addView(captureRow,LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(4) })
+        captureHint = text("Capture photo",12f).apply { gravity=Gravity.CENTER; maxLines=2; ellipsize=TextUtils.TruncateAt.END }
+        dock.addView(captureHint,LinearLayout.LayoutParams(-1,-2))
+        dock.addView(controls,LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(4) })
+        // Chrome overlays the camera rather than reducing the preview's dimensions.
+        chrome.addView(top,LinearLayout.LayoutParams(-1,-2))
+        chrome.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
+        chrome.addView(dock,LinearLayout.LayoutParams(-1,-2))
+        root.addView(chrome,FrameLayout.LayoutParams(-1,-1))
         refreshShutter()
-        root.addView(controlsScroll, LinearLayout.LayoutParams(-1, -2))
         preview.previewStreamState.observe(this) { state ->
             refreshShutter()
             if (state == PreviewView.StreamState.STREAMING) {
@@ -571,14 +714,21 @@ class LiveFaceCameraActivity : ComponentActivity() {
         val effectsReady = !effectsEnabled || faceReady
         shutter.isEnabled = !videoMode && !photoBusy && job==null && ready && effectsReady && pendingCapture==null
         shutter.visibility = if(videoMode) View.GONE else View.VISIBLE
-        shutter.text = if (photoBusy) "Saving photo…" else if (pendingCapture!=null) "Waiting for permission…" else if (!effectsReady) (if(facePreparing) "Preparing filters…" else "AR filters unavailable") else "Capture photo"
+        val photoHint = if (photoBusy) "Saving photo…" else if (pendingCapture!=null) "Waiting for permission…" else if (!effectsReady) (if(facePreparing) "Preparing filters…" else "AR filters unavailable") else "Capture photo"
         if (!::recordButton.isInitialized || !::controlsArea.isInitialized) return
-        videoModeButton.text=if(videoMode) "Switch to photo mode" else "Switch to video mode"
-        videoModeButton.isEnabled=!photoBusy && job==null && pendingCapture==null
+        shutter.text = ""
+        shutter.contentDescription = photoHint
+        photoModeButton.isSelected = !videoMode
+        videoModeButton.isSelected = videoMode
+        photoModeButton.isEnabled = !photoBusy && job==null && pendingCapture==null
+        videoModeButton.isEnabled = photoModeButton.isEnabled
         recordButton.visibility=if(videoMode) View.VISIBLE else View.GONE
-        cancelVideoButton.visibility=if(videoMode) View.VISIBLE else View.GONE
+        cancelVideoButton.visibility=if(videoMode && job?.canCancel==true) View.VISIBLE else View.GONE
         videoStatus.visibility=if(videoMode) View.VISIBLE else View.GONE
-        recordButton.text=if(job==null) (if(pendingCapture!=null) "Waiting for permission…" else if(!effectsReady) (if(facePreparing) "Preparing filters…" else "AR filters unavailable") else "Record video") else if(job.canStop) "Stop recording" else "Processing…"
+        val recordHint=if(job==null) (if(pendingCapture!=null) "Waiting for permission…" else if(!effectsReady) (if(facePreparing) "Preparing filters…" else "AR filters unavailable") else "Record video") else if(job.canStop) "Stop recording" else "Processing…"
+        recordButton.text = if(job?.canStop==true) "■" else if(job!=null) "…" else "●"
+        recordButton.contentDescription = recordHint
+        captureHint.text = if(videoMode) recordHint else photoHint
         recordButton.isEnabled=videoMode && !photoBusy && (if(job==null) ready && effectsReady && pendingCapture==null else job.canStop)
         cancelVideoButton.isEnabled=job?.canCancel==true
         switchCamera.isEnabled=job==null && !photoBusy && pendingCapture==null && cameraBound && controller!=null && hasFront && hasRear
@@ -586,7 +736,13 @@ class LiveFaceCameraActivity : ComponentActivity() {
             view.isEnabled=enabled
             if(view is android.view.ViewGroup) for(i in 0 until view.childCount) setTree(view.getChildAt(i),enabled)
         }
-        setTree(controlsArea,job==null)
+        val controlsAvailable = job==null && !photoBusy && pendingCapture==null
+        setTree(controlsArea,controlsAvailable)
+        trackingToggle.isEnabled = controlsAvailable
+        makeupToggle.isEnabled = controlsAvailable
+        trackingToggle.visibility = if(job==null) View.VISIBLE else View.INVISIBLE
+        makeupToggle.visibility = if(job==null) View.VISIBLE else View.GONE
+        detailsScroll.visibility = if(job==null && !photoBusy && (trackingToggle.isSelected || makeupToggle.isSelected)) View.VISIBLE else View.GONE
         if(job==null) videoStatus.text="Record 1–5s. Effects rendered after Stop."
     }
     private fun resumeCaptureIfReady() {

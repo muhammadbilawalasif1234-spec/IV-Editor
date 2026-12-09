@@ -1,10 +1,13 @@
+import {usePhotoStudioTheme} from './photoStudioTheme';
 import React, {useMemo, useRef, useState} from 'react';
 import {PanResponder, StyleSheet, Text, View, Pressable} from 'react-native';
 import {sliderValue} from '../domain/adjustments';
 
-type Props = {label:string; min:number; value:number; disabled:boolean; onChange:(n:number)=>void; onStart:()=>void; onEnd:(n:number)=>void};
+type Props = {compact?:boolean; label:string; min:number; value:number; disabled:boolean; onChange:(n:number)=>void; onStart:()=>void; onEnd:(n:number)=>void};
 /** Drag changes the label immediately; the native preview is requested on release. */
 export function AdjustmentSlider(props: Props) {
+  const c=usePhotoStudioTheme();
+  const styles=makeStyles(c,props.compact===true);
   const [width,setWidth]=useState(0);
   const latest=useRef({...props,width}); latest.current={...props,width};
   const start=useRef(0); const last=useRef(props.value); const dragging=useRef(false);
@@ -46,4 +49,4 @@ export function AdjustmentSlider(props: Props) {
     </View>
   </View>;
 }
-const styles=StyleSheet.create({root:{gap:5},labels:{flexDirection:'row',justifyContent:'space-between'},label:{color:'#fff',fontSize:15,fontWeight:'600'},row:{flexDirection:'row',alignItems:'center',gap:14},step:{padding:10,minWidth:42,alignItems:'center',backgroundColor:'#273C32',borderRadius:8},touch:{flex:1,height:44,justifyContent:'center'},track:{height:4,backgroundColor:'#4C6256',borderRadius:2},fill:{position:'absolute',left:0,height:4,backgroundColor:'#A7F3C9',borderRadius:2},thumb:{position:'absolute',width:18,height:18,borderRadius:9,backgroundColor:'#fff'},disabled:{opacity:0.45}});
+const makeStyles=(c:ReturnType<typeof usePhotoStudioTheme>,compact:boolean)=>StyleSheet.create({root:{gap:compact?1:5},labels:{flexDirection:'row',justifyContent:'space-between'},label:{color:c.textPrimary,fontSize:compact?13:15,fontWeight:'600'},row:{flexDirection:'row',alignItems:'center',gap:compact?8:14},step:{padding:compact?4:10,minWidth:48,minHeight:48,justifyContent:'center',alignItems:'center',backgroundColor:c.card,borderRadius:compact?10:14},touch:{flex:1,height:compact?48:44,justifyContent:'center'},track:{height:4,backgroundColor:c.controlBorder,borderRadius:2},fill:{position:'absolute',left:0,height:4,backgroundColor:c.primary,borderRadius:2},thumb:{position:'absolute',width:18,height:18,borderRadius:9,backgroundColor:c.primary},disabled:{opacity:0.45}});

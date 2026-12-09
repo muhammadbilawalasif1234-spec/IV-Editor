@@ -1,3 +1,4 @@
+import {usePhotoStudioTheme} from './photoStudioTheme';
 import React, {useRef, useState} from 'react';
 import {ActivityIndicator, Image, Modal, PanResponder, Pressable, StyleSheet, Text, View} from 'react-native';
 import type {LayoutChangeEvent, ViewStyle} from 'react-native';
@@ -31,6 +32,8 @@ function DragTarget(props: DragProps) {
 }
 
 export function VisualCropModal({image, onCancel, onApply}: Props) {
+  const c=usePhotoStudioTheme();
+  const styles=makeStyles(c);
   const [viewport, setViewport] = useState<Size>({width: 0, height: 0});
   const [rect, setRect] = useState<CropRect>(fullCrop);
   const [loaded, setLoaded] = useState(false);
@@ -103,24 +106,24 @@ export function VisualCropModal({image, onCancel, onApply}: Props) {
                 {handles.map(handle=>{const p=position(handle); return <DragTarget key={handle} handle={handle} style={box(p.x+touchMargin-handleSize/2,p.y+touchMargin-handleSize/2,handleSize,handleSize)} onStart={onStart} onMove={onMove} onEnd={onEnd}/>;})}
               </>}
             </View>}
-            {!loaded && !failed && <View pointerEvents="none" style={[StyleSheet.absoluteFill,styles.center]}><ActivityIndicator color="#fff"/></View>}
+            {!loaded && !failed && <View pointerEvents="none" style={[StyleSheet.absoluteFill,styles.center]}><ActivityIndicator color={c.primary}/></View>}
             {failed && <View pointerEvents="none" style={[StyleSheet.absoluteFill,styles.center]}><Text style={styles.text}>Unable to load image. Cancel and try again.</Text></View>}
           </View>
           <View style={styles.footer}>
             <Text style={styles.dimensions}>{operation.width} × {operation.height} px</Text>
             <Text style={styles.hint}>Drag the corners or edges to resize. Drag inside to move.</Text>
-            <Pressable accessibilityRole="button" accessibilityState={{disabled:!ready}} disabled={!ready} onPress={apply} style={[styles.apply,!ready && styles.disabled]}><Text style={styles.title}>Apply crop</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityState={{disabled:!ready}} disabled={!ready} onPress={apply} style={[styles.apply,!ready && styles.disabled]}><Text style={[styles.title,{color:c.onPrimary}]}>Apply crop</Text></Pressable>
           </View>
         </SafeAreaView>
       </SafeAreaProvider>
     </Modal>
   );
 }
-const styles = StyleSheet.create({
-  root:{flex:1,backgroundColor:'#101615'}, header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:12,paddingVertical:8},
-  action:{padding:12}, text:{color:'#fff',fontSize:14}, title:{color:'#fff',fontSize:17,fontWeight:'600'},
+const makeStyles=(c:ReturnType<typeof usePhotoStudioTheme>)=>StyleSheet.create({
+  root:{flex:1,backgroundColor:c.background}, header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:5,paddingVertical:2},
+  action:{paddingHorizontal:8,minHeight:48,justifyContent:'center'}, text:{color:c.textPrimary,fontSize:14}, title:{color:c.textPrimary,fontSize:15,fontWeight:'700'},
   viewport:{flex:1,position:'relative',backgroundColor:'#090F0D'}, center:{alignItems:'center',justifyContent:'center'},
   shade:{backgroundColor:'rgba(0,0,0,0.65)'}, outline:{borderWidth:1,borderColor:'#fff'}, grid:{backgroundColor:'rgba(255,255,255,0.65)'},
-  footer:{padding:16,gap:10}, dimensions:{color:'#fff',textAlign:'center',fontWeight:'600'}, hint:{color:'#B3C6BB',textAlign:'center'},
-  apply:{backgroundColor:'#17683E',borderRadius:8,padding:14,alignItems:'center'}, disabled:{opacity:0.45},
+  footer:{padding:6,gap:4,backgroundColor:c.surface,borderTopWidth:1,borderColor:c.border,borderTopLeftRadius:12,borderTopRightRadius:12}, dimensions:{color:c.textPrimary,textAlign:'center',fontWeight:'600'}, hint:{color:c.textSecondary,textAlign:'center',fontSize:11},
+  apply:{minHeight:48,backgroundColor:c.primary,borderRadius:11,padding:5,alignItems:'center',justifyContent:'center'}, disabled:{opacity:0.45},
 });
