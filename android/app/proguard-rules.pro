@@ -17,6 +17,9 @@
 }
 -keep,allowshrinking interface com.google.firebase.components.ComponentRegistrar
 
+# WorkManager instantiates this generated Room database reflectively at startup.
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+
 # ONNX Runtime Android: preserve Java/JNI entry points under R8.
 # https://onnxruntime.ai/docs/build/android.html
 -keep class ai.onnxruntime.** { *; }

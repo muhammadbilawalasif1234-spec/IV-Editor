@@ -13,8 +13,8 @@ export function launchLayout(width: number,height: number,fontScale: number) {
     actionHeight:Math.max(40,Math.min(44,Math.round(height*.058))),
     footerBottom:compact?10:Math.max(16,Math.min(30,Math.round(height*.035))),
     footerGap:compact?8:Math.max(16,Math.min(24,Math.round(height*.028))),
-    crownHeight:Math.max(66,Math.min(150,Math.round(height*(compact?.15:.19)))),
-    featureHeight:compact?80:Math.max(88,Math.min(112,Math.round(height*.14))),
+    crownHeight:Math.max(60,Math.min(150,Math.round(height*(compact?.12:.17)))),
+    featureHeight:compact?76:Math.max(88,Math.min(112,Math.round(height*.14))),
     splashMark:Math.max(64,Math.min(164,Math.round(width*.43),Math.round(height*.24))),
     progressWidth:Math.min(220,Math.round(contentWidth*.65)),
   };

@@ -4,6 +4,7 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import NativeIVLaunchPreferences from '../../core/native/specs/NativeIVLaunchPreferences';
 import {StudioGlyph} from '../screens/components/StudioGlyph';
 import type {StudioGlyphName} from '../navigation/studioTools';
+import {OnboardingNativeAd} from '../../app-kit/ads/OnboardingNativeAd';
 import {startLaunch,nextPage,saveCompletion,LAST_PAGE,revealPremiumClose,type LaunchStage} from './launchFlow';
 import {launchLayout} from './launchLayout';
 
@@ -58,6 +59,7 @@ export function LaunchExperience({children}:{children:React.ReactNode}) {
   const [saving,setSaving]=useState(false);
   const [saveFailed,setSaveFailed]=useState(false);
   const [safeHeight,setSafeHeight]=useState(0);
+  const [onboardingBodyHeight,setOnboardingBodyHeight]=useState(0);
   const [closeVisible,setCloseVisible]=useState(false);
   const live=useRef(true),finishLock=useRef(false);
   const {width,height,fontScale}=useWindowDimensions();
@@ -95,9 +97,17 @@ export function LaunchExperience({children}:{children:React.ReactNode}) {
   function advance(){const next=nextPage(page);setPage(next.page);if(next.stage==='premium')enterPremium();else setStage(next.stage);}
   if(stage==='home')return <>{children}</>;
   const item=PAGES[page];
-  const wideFeatures=width<340||fontScale>=1.6;
+  const wideFeatures=fontScale>=1.6;
   const contentInset={paddingHorizontal:layout.inset};
   const footerSpacing={paddingBottom:layout.footerBottom,gap:layout.footerGap};
+  const onboardingCopyReserve=Math.round(102*Math.max(1,fontScale));
+  const onboardingArtHeight=onboardingBodyHeight>0
+    ?Math.max(48,Math.min(layout.artworkHeight,onboardingBodyHeight-onboardingCopyReserve))
+    :layout.artworkHeight;
+  const onboardingTitleSize=onboardingBodyHeight>0
+    ?Math.max(17,Math.round(layout.titleSize*Math.min(1,Math.max(.74,(onboardingBodyHeight-80)/260))))
+    :layout.titleSize;
+  const onboardingDescriptionSize=onboardingBodyHeight>0&&onboardingBodyHeight<235?12:14;
   return <SafeAreaView style={[styles.root,stage!=='loading'&&styles.luminousRoot]} edges={['top','bottom','left','right']}>
     <StatusBar barStyle="light-content"/>
     <View testID="launch-frame" style={styles.flex} onLayout={e=>{const h=e.nativeEvent.layout.height;if(h>0)setSafeHeight(h);}}>
@@ -106,23 +116,23 @@ export function LaunchExperience({children}:{children:React.ReactNode}) {
         <Image source={MARK} accessible={false} resizeMode="contain" style={{width:layout.splashMark,height:layout.splashMark}}/>
         <Wordmark/><Text style={styles.tagline}>Photo · Video · AI · AR</Text>
         <SplashProgress width={layout.progressWidth}/>
-      </ScrollView>:stage==='onboarding'?<View style={[styles.content,contentInset]}>
+      </ScrollView>:stage==='onboarding'?<View style={styles.launchColumn}><View style={[styles.content,contentInset]}>
         <View style={styles.topRow}>
           {page>0?<TextAction label="Back" onPress={()=>setPage(v=>Math.max(0,v-1))}/>:<View/>}
           {page===0?<TextAction label="Skip" onPress={enterPremium}/>:<View/>}
         </View>
-        <ScrollView testID="onboarding-content" key={page} style={styles.flex} contentContainerStyle={[styles.onboardingBody,layout.compact&&styles.compactBody]} showsVerticalScrollIndicator={false}>
-          <Image testID="onboarding-art" accessible={false} source={item.art} resizeMode="contain" style={{width:'100%',height:layout.artworkHeight}}/>
+        <View testID="onboarding-content" key={page} onLayout={e=>setOnboardingBodyHeight(e.nativeEvent.layout.height)} style={[styles.flex,styles.onboardingBody,layout.compact&&styles.compactBody]}>
+          <Image testID="onboarding-art" accessible={false} source={item.art} resizeMode="contain" style={{width:'100%',height:onboardingArtHeight}}/>
           <View style={styles.copy}>
-            <Text accessibilityRole="header" style={[styles.title,{fontSize:layout.titleSize,lineHeight:Math.ceil(layout.titleSize*1.2)}]}>{item.title} <Text style={{color:MINT}}>{item.accent}</Text></Text>
-            <Text style={styles.description}>{item.detail}</Text>
+            <Text accessibilityRole="header" style={[styles.title,{fontSize:onboardingTitleSize,lineHeight:Math.ceil(onboardingTitleSize*1.2)}]}>{item.title} <Text style={{color:MINT}}>{item.accent}</Text></Text>
+            <Text style={[styles.description,{fontSize:onboardingDescriptionSize,lineHeight:onboardingDescriptionSize+5}]}>{item.detail}</Text>
           </View>
-        </ScrollView>
+        </View>
         <View testID="onboarding-footer" style={[styles.onboardingFooter,footerSpacing]}>
           <View accessible accessibilityLabel={`Page ${page+1} of ${PAGES.length}`} style={styles.dots}>{PAGES.map((_,i)=><View key={i} style={[styles.dot,i===page&&styles.activeDot]}/>)}</View>
           <Action height={layout.actionHeight} width={layout.actionWidth} label={page===LAST_PAGE?'Get started':'Next'} onPress={advance}/>
         </View>
-      </View>:<View key="premium" style={[styles.content,contentInset]}>
+      </View><OnboardingNativeAd/></View>:<View key="premium" style={[styles.content,contentInset]}>
         <View style={styles.topRow}><View/>{closeVisible?<Pressable testID="premium-close" accessibilityRole="button" accessibilityLabel="Close" accessibilityState={{disabled:saving}} disabled={saving} onPress={()=>{void finish();}} style={({pressed})=>[styles.closeHit,{opacity:saving ? 0.5 : pressed ? 0.75 : 1}]}><View style={styles.closeCircle}><View style={[styles.crossStroke,{transform:[{rotate:'45deg'}]}]}/><View style={[styles.crossStroke,{transform:[{rotate:'-45deg'}]}]}/></View></Pressable>:<View style={styles.closePlaceholder}/>}</View>
         <ScrollView testID="premium-content" style={styles.flex} contentContainerStyle={[styles.premiumContent,layout.compact&&styles.compactContent]} showsVerticalScrollIndicator={false}>
           <View style={styles.premiumHeader}><Image testID="premium-crown" accessible={false} source={CROWN} resizeMode="contain" style={{width:'100%',height:layout.crownHeight}}/><Text style={styles.eyebrow}>WELCOME TO</Text><Wordmark/></View>
@@ -145,10 +155,10 @@ const styles=StyleSheet.create({
  surfaceOutline:{position:'absolute',top:0,right:0,bottom:0,left:0,borderRadius:16,borderWidth:1},
  splashTop:{position:'absolute',top:0,left:0,width:'100%',height:'32%'},splashBottom:{position:'absolute',bottom:0,left:0,width:'100%',height:'28%'},
  splash:{flexGrow:1,alignItems:'center',justifyContent:'center',padding:24,gap:12},wordmark:{alignItems:'center',gap:4},brand:{fontSize:42,fontWeight:'800',letterSpacing:-1.4,color:WHITE,textAlign:'center'},eyebrow:{fontSize:10,fontWeight:'700',letterSpacing:1.6,color:WHITE,textAlign:'center'},tagline:{fontSize:15,color:MUTED,textAlign:'center',marginTop:10},progressTrack:{height:8,borderRadius:4,backgroundColor:'#164B3E',overflow:'hidden',marginTop:34},progressFill:{height:8,borderRadius:4,backgroundColor:MINT},
- content:{flex:1,width:'100%',maxWidth:540,alignSelf:'center'},premiumContent:{flexGrow:1,justifyContent:'center',gap:18,paddingVertical:8},compactContent:{gap:10,paddingVertical:4},
+ content:{flex:1,width:'100%',maxWidth:540,alignSelf:'center'},launchColumn:{flex:1},premiumContent:{flexGrow:1,justifyContent:'center',gap:18,paddingVertical:8},compactContent:{gap:10,paddingVertical:4},
  closePlaceholder:{width:48,height:48},closeHit:{width:48,height:48,alignItems:'center',justifyContent:'center'},closeCircle:{width:34,height:34,borderRadius:17,borderWidth:1,borderColor:'#367C66',backgroundColor:'#0B2D25',alignItems:'center',justifyContent:'center'},crossStroke:{position:'absolute',width:15,height:2,borderRadius:1,backgroundColor:WHITE},
  topRow:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',minHeight:48},textAction:{minHeight:48,minWidth:48,justifyContent:'center',alignItems:'center',paddingHorizontal:8},link:{color:WHITE,fontSize:14,fontWeight:'600'},
- onboardingBody:{flexGrow:1,justifyContent:'center',gap:10,paddingVertical:2},compactBody:{gap:8,paddingVertical:2},copy:{alignItems:'center',gap:8,paddingHorizontal:2},title:{color:WHITE,fontWeight:'800',textAlign:'center',letterSpacing:-.65},description:{fontSize:14,lineHeight:20,color:MUTED,textAlign:'center',maxWidth:350},
+ onboardingBody:{flex:1,justifyContent:'center',gap:10,paddingVertical:2},compactBody:{gap:8,paddingVertical:2},copy:{alignItems:'center',gap:8,paddingHorizontal:2},title:{color:WHITE,fontWeight:'800',textAlign:'center',letterSpacing:-.65},description:{color:MUTED,textAlign:'center',maxWidth:350},
  onboardingFooter:{paddingTop:4},dots:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:12,minHeight:12},dot:{width:7,height:7,borderRadius:4,backgroundColor:'#35655A'},activeDot:{backgroundColor:MINT,width:8,height:8},
  actionHit:{minHeight:48,alignSelf:'center',justifyContent:'center'},primary:{width:'100%',borderRadius:24,overflow:'hidden',backgroundColor:'#07362B',justifyContent:'center'},actionContent:{flexDirection:'row',alignItems:'center',justifyContent:'center',paddingHorizontal:12,paddingVertical:5,gap:9},primaryText:{fontSize:14,color:WHITE,fontWeight:'700',textAlign:'center',flexShrink:1},
  premiumHeader:{alignItems:'center',gap:6},features:{flexDirection:'row',flexWrap:'wrap',gap:10,justifyContent:'space-between'},featuresColumn:{flexDirection:'column'},feature:{width:'48%',overflow:'hidden',borderRadius:16,backgroundColor:'#0B2D25',justifyContent:'center'},featureContent:{padding:9,alignItems:'center',justifyContent:'center',gap:4},featureWide:{width:'100%'},featureTitle:{fontSize:15,fontWeight:'700',color:WHITE,textAlign:'center'},featureDetail:{fontSize:12,lineHeight:16,color:MUTED,textAlign:'center'},note:{fontSize:12,lineHeight:17,color:MUTED,textAlign:'center',paddingHorizontal:8},error:{fontSize:13,lineHeight:18,color:'#FCA5A5',textAlign:'center'},

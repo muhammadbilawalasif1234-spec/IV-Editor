@@ -1,4 +1,4 @@
-import React,{useRef,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Alert,Image,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useNavigation,usePreventRemove} from '@react-navigation/native';
@@ -13,6 +13,8 @@ import type {MediaKind} from '../../core/media/types';
 import type {RootStackParamList} from '../navigation/types';
 import {AI_SHORTCUTS,QUICK_IDS,createLaunchGate,type AiShortcut,type StudioGlyphName} from '../navigation/studioTools';
 import {StudioGlyph} from './components/StudioGlyph';
+import {SmallNativeAdCard} from '../../app-kit/ads/SmallNativeAdCard';
+import {interstitialManager} from '../../app-kit/ads/InterstitialManager';
 
 type Page='home'|'ai';
 const ART = {
@@ -85,6 +87,9 @@ function Workspace({page}:{page:Page}) {
   const [busy,setBusy]=useState<string|null>(null);
   const gate=useRef(createLaunchGate());
   const locked=busy!==null;
+  useEffect(()=>{
+    if(page==='home')interstitialManager.loadAd();
+  },[page]);
   // External picker/camera must settle before navigating away from this workspace.
   usePreventRemove(locked,()=>{});
   async function open(kind:MediaKind,shortcut?:AiShortcut) {
@@ -114,7 +119,7 @@ function Workspace({page}:{page:Page}) {
   const goHome=()=>{if(!locked&&page==='ai'&&navigation.isFocused())navigation.goBack();};
   const icon=(name:StudioGlyphName,color=colors.primary,size=24)=><StudioGlyph name={name} color={color} size={size}/>;
   const feature=(key:'photo'|'video'|'camera'|'ai',title:string,detail:string,name:StudioGlyphName,action:()=>void)=>(
-    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={detail} accessibilityState={{disabled:locked,busy:busy===key}} disabled={locked} onPress={action}
+    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={detail} accessibilityState={{disabled:locked,busy:busy===key}} disabled={locked} onPress={()=>interstitialManager.showAd(action)}
       style={({pressed})=>[styles.feature,{opacity:pressed||(locked&&busy!==key)?0.68:1}]}>
       <Art name="surface"/><Art name={key} placement="feature"/><Sheen/>
       <View style={styles.featureIcon}>{busy===key?<ActivityIndicator color={MINT}/>:icon(name,MINT,30)}</View>
@@ -200,6 +205,7 @@ function Workspace({page}:{page:Page}) {
           </View>}
         </Pressable>;})}
     </View>
+    {page==='home'&&<SmallNativeAdCard isLight={!darkWorkspace}/>}
   </SafeAreaView>;
 }
 const styles=StyleSheet.create({
